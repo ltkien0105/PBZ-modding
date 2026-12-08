@@ -1,0 +1,45 @@
+# PBZ Inventory Editor 1.4.1
+
+Open the editor with **F6** after loading a save and closing other menus. The editor uses a mouse and keyboard. Search by localized item name or internal ID, hover over an icon for its name, and click it to open details. Use the arrows to change pages. Editor labels follow the game's text language, with Vietnamese, Simplified Chinese, and English fallback.
+
+## Install
+
+1. Close the game and back up your saves in ProjectPBZ/Saved/SaveGames.
+2. Install [PBZ UE4SS 3.0.1-1195-g1ceefac8](https://github.com/KintaroModding/ue4ss/releases/tag/v3.0.1-1195-g1ceefac8) separately. Its loader files go beside platform/steam/PBZ.exe.
+3. Extract PBZInventoryEditor-1.4.1.zip into platform/steam/ue4ss/Mods. The resulting mod folder contains Scripts and enabled.txt. Back up your old config.lua before updating, since the archive replaces it.
+4. Launch the game, load a save and press F6. The release ZIP enables inventory changes. For read-only browsing, set read_only = true in the mod's Scripts/config.lua before launching.
+
+## Change inventory
+
+- **Items** supports **Add** and **Set quantity** for supported ordinary items and materials. With 5 owned, entering 10 in Add gives 15. In Set quantity it gives 10. Set quantity can also reduce the count, including to zero.
+- **Remnant Dust** uses Add. Search for Remnant Dust or Bụi Tàn Dư.
+- **Main Weapon** and **Phantom** let you claim a supported unowned weapon at a chosen level, up to the limit reported by the game.
+- **Weapon duplicates:** select an owned base weapon and click Claim duplicate to increase its duplicate rank by one and its level limit by 5, without requiring another NG+ cycle. The existing level and Soul Temper state are preserved. The limit is at most 60 and also respects each weapon's upgrade data. Starter weapons remain locked; Soul Temper entries keep their separate upgrade action.
+- **Blackstone and Shaqi Amber:** claiming these materials or their fragments opens the game's pickup interface. Close all pickup messages normally so the game applies its attribute effects. Fragment composition consumes the materials required by the game's recipe; the resulting fragment count can be lower than the entered quantity. The game's attribute thresholds still apply.
+- **Accessories** and **Medicine** let you claim supported unowned gear once. Claiming medicine does not auto-equip it.
+- **Accessory duplicates:** select an owned accessory and click Claim duplicate to raise its refine limit by one, without requiring another NG+ cycle. The current refine level is preserved. The limit rises by at most +6 and also respects each accessory's data. Medicine has no duplicate action because extra copies do not raise its level limit in the game.
+- **Soul Temper** applies to supported main weapons and Phantom Edges. Select the Soul Temper form after obtaining the base weapon. The editor upgrades the existing weapon. You can inspect the effect through the in-game Soul Temper NPC.
+- **Story items:** books, pages, letters, Memory Flowers and petals can be claimed once each. F6 closes and the game's own pickup screen opens; close it normally so the game records the item's story tag, the same as picking it up in the world. Pages and petals are named after their book or flower, for example "Letter title · Book · Page 7".
+- Some story items stay locked with a hint: pages whose book you do not own, and Memory Flowers that have petals (claim the petals and the game composes the flower).
+- A quest start or monologue tied to a location happens when you are in that area: immediately if you claim the item there, otherwise when you travel back.
+- **Show read-only items** starts off. Enable it to browse entry types the editor cannot change.
+
+Let the game save normally. The mod reads counts or ownership back after an edit. If it reports a mismatch, preserve the log before trying again.
+
+## Not covered
+
+| Not supported | Why |
+| --- | --- |
+| Quest starts and monologues tied to a pickup spot happening right away | The area around the original pickup spot reacts to the item. If you claim the item elsewhere, the event happens when you return to that area. The original pickup stays in the world but does not repeat the event. |
+| Memory Flowers that have petals | The game builds the flower from its petals; a direct grant could apply its effect twice. Claim the petals instead. |
+| Removing weapons, accessories, medicines or story items | Only ordinary item quantities have a verified removal path. |
+| Repairing quests that are already stuck | There is no verified way to repair a quest state. Restore a backup. |
+| Controller input, other game builds or loaders | Tested only with keyboard and mouse on the Windows Steam build and the PBZ UE4SS version above. |
+
+## Compatibility and troubleshooting
+
+Version 1.4.1 was checked on Steam build 26936481 with PBZ UE4SS v4.0.0 (Git 30afe5ff) in Vietnamese and Simplified Chinese. Equipment whose localized name the game does not expose, as happens for most weapons, Phantom Edges and medicines in Simplified Chinese, is listed under the name from the game data instead of being hidden. Earlier development checks used the Windows Steam installation and PBZ UE4SS listed above. Selected weapons, accessories, quantity changes and Soul Temper paths were exercised in development builds. In 1.2.1 previews, main-weapon duplicates reached +2 and a Phantom duplicate reached +1; their limits persisted after save/load. Fragment composition and pickup messages worked for both materials; a Blackstone grant increased Attack/ShachiAttack and retained both increases after save/load. In a 1.3.0 preview, an accessory duplicate raised its refine limit from 1 to 2; persistence of that limit after save/load has not been checked. In 1.4.0 previews, a quest page advanced its quest after the pickup screen closed, a final petal composed its Memory Flower and raised HP, a first petal left its flower uncomposed, and the results persisted after save/load. The packaged ZIP was checked separately for contents and script integrity.
+
+For an issue, preserve platform/steam/ue4ss/UE4SS.log before restarting and include the mod version, game build, affected item and steps to reproduce. To uninstall, close the game and remove only its PBZInventoryEditor folder. To undo changes already saved by the game, restore your own backup with the game closed.
+
+Project source and documentation are MIT licensed. The runtime archive contains the mod scripts and enabled.txt. UE4SS is a separate dependency.

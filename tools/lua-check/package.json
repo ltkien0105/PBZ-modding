@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "fengari": "0.1.4",
+    "iced-x86": "1.21.0",
+    "luaparse": "0.3.1"
+  }
+}
