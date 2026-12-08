@@ -5,7 +5,7 @@ Open the editor with **F6** after loading a save and closing other menus. The ed
 ## Install
 
 1. Close the game and back up your saves in ProjectPBZ/Saved/SaveGames.
-2. Install [PBZ UE4SS 3.0.1-1195-g1ceefac8](https://github.com/KintaroModding/ue4ss/releases/tag/v3.0.1-1195-g1ceefac8) separately. Its loader files go beside platform/steam/PBZ.exe.
+2. Install [PBZ UE4SS v4.0.0](https://www.nexusmods.com/phantombladezero/mods/13) separately. Its loader files go beside platform/steam/PBZ.exe.
 3. Extract PBZInventoryEditor-1.4.1.zip into platform/steam/ue4ss/Mods. The resulting mod folder contains Scripts and enabled.txt. Back up your old config.lua before updating, since the archive replaces it.
 4. Launch the game, load a save and press F6. The release ZIP enables inventory changes. For read-only browsing, set read_only = true in the mod's Scripts/config.lua before launching.
 
