@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version = '1.4.1')
+param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version = '1.5.0')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $workspace = Split-Path -Parent $PSScriptRoot

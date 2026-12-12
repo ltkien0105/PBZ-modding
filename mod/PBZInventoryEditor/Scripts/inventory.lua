@@ -5,6 +5,7 @@ local View = require("catalog-view")
 local TABLE_PATH = "/Game/PBZContent/DataTable/Item/DT_InventoryData.DT_InventoryData"
 local DUST_ID = "PBZInventoryEditor.RemnantDust" -- Editor identity, never passed as a game item ID.
 local DUST_ICON = "/Game/PBZContent/UI/Texture/PauseMenu/T_Dust_V2.T_Dust_V2"
+local DUST_ITEM = { id = DUST_ID, kind = "dust" }
 local SOUL_PREVIEW_NAMES = {
     ChiZheCanJian = "The Fanatic's Drunken Sword",
     LuanYing = "Tianmiao Wild Oriole Sword",
@@ -55,7 +56,13 @@ local function sameWorld(object, world)
         and object:GetWorld():GetAddress() == world:GetAddress()
 end
 
+local subsystemWorld, subsystems = nil, {}
+
 local function subsystem(className, world)
+    local address = world:GetAddress()
+    if subsystemWorld ~= address then subsystemWorld, subsystems = address, {} end
+    local cached = subsystems[className]
+    if Inventory.valid(cached) and sameWorld(cached, world) then return cached end
     local found
     for _, object in ipairs(FindAllOf(className) or {}) do
         if sameWorld(object, world) then
@@ -64,6 +71,7 @@ local function subsystem(className, world)
         end
     end
     assert(found, className .. " is unavailable. Load a save first.")
+    subsystems[className] = found
     return found
 end
 
@@ -83,13 +91,51 @@ function Inventory.context()
     }
 end
 
+-- Every count, icon and refresh revalidates this, so it must never rescan the object array
+-- (GetPlayerController and FindAllOf walk every UObject). Cached pointers are revalidated in
+-- place instead; a map change invalidates them and the LoadMap pre-hook closes the menu.
 function Inventory.assertCurrent(context)
-    local current = Inventory.context()
-    assert(current.world:GetAddress() == context.world:GetAddress()
-        and current.backpack:GetAddress() == context.backpack:GetAddress()
-        and Inventory.valid(context.pawn) and current.pawn:GetAddress() == context.pawn:GetAddress(),
-        "World or inventory changed. Close and reopen the menu.")
-    return current
+    local valid = Inventory.valid(context.world) and Inventory.valid(context.pawn)
+        and Inventory.valid(context.backpack) and Inventory.valid(context.pipeline)
+        and Inventory.valid(context.controller)
+    if valid then
+        local pawnWorld, backpackWorld = context.pawn:GetWorld(), context.backpack:GetWorld()
+        valid = Inventory.valid(pawnWorld) and pawnWorld:GetAddress() == context.world:GetAddress()
+            and Inventory.valid(backpackWorld) and backpackWorld:GetAddress() == context.world:GetAddress()
+    end
+    assert(valid, "World or inventory changed. Close and reopen the menu.")
+    return context
+end
+
+local textLibrary, intlLibrary, systemLibrary, inventoryTable, dustLibrary
+local equipmentTables = {}
+
+local function kismetText()
+    if Inventory.valid(textLibrary) then return textLibrary end
+    textLibrary = StaticFindObject("/Script/Engine.Default__KismetTextLibrary")
+    assert(Inventory.valid(textLibrary), "The engine text library is unavailable.")
+    return textLibrary
+end
+
+local function kismetSystem()
+    if Inventory.valid(systemLibrary) then return systemLibrary end
+    systemLibrary = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+    assert(Inventory.valid(systemLibrary), "The engine asset library is unavailable.")
+    return systemLibrary
+end
+
+local function inventoryData()
+    if Inventory.valid(inventoryTable) then return inventoryTable end
+    inventoryTable = StaticFindObject(TABLE_PATH)
+    assert(Inventory.valid(inventoryTable), "Inventory table is unavailable.")
+    return inventoryTable
+end
+
+local function dustApi()
+    if Inventory.valid(dustLibrary) then return dustLibrary end
+    dustLibrary = StaticFindObject("/Script/ProjectPBZ.Default__PBZBlueprintFunctionLibrary")
+    assert(Inventory.valid(dustLibrary), "The game's Dust library is unavailable.")
+    return dustLibrary
 end
 
 local function displayName(pipeline, row, id)
@@ -101,8 +147,7 @@ local function displayName(pipeline, row, id)
     end
     local localized, result = pcall(function()
         local out = {}
-        local library = StaticFindObject("/Script/Engine.Default__KismetTextLibrary")
-        local found = library:FindTextInLocalizationTable(row.ItemName.Namespace:ToString(), key, out, "")
+        local found = kismetText():FindTextInLocalizationTable(row.ItemName.Namespace:ToString(), key, out, "")
         return found and out.OutText and out.OutText:ToString() or ""
     end)
     local name = localized and View.nameCandidate(result, id, key)
@@ -113,18 +158,20 @@ end
 
 function Inventory.language(context)
     Inventory.assertCurrent(context)
-    local library = StaticFindObject("/Script/Engine.Default__KismetInternationalizationLibrary")
-    assert(Inventory.valid(library), "The engine localization library is unavailable.")
-    local language = library:GetCurrentLanguage():ToString()
+    if not Inventory.valid(intlLibrary) then
+        intlLibrary = StaticFindObject("/Script/Engine.Default__KismetInternationalizationLibrary")
+    end
+    assert(Inventory.valid(intlLibrary), "The engine localization library is unavailable.")
+    local language = intlLibrary:GetCurrentLanguage():ToString()
     assert(language ~= "", "The active text language is unavailable.")
     return language
 end
 function Inventory.fold(value)
-    local library = StaticFindObject("/Script/Engine.Default__KismetTextLibrary")
-    assert(Inventory.valid(library), "The engine text library is unavailable.")
-    return library:TextToLower(FText(value)):ToString()
+    return kismetText():TextToLower(FText(value)):ToString()
 end
 local function equipmentTable(spec)
+    local cached = equipmentTables[spec.table]
+    if Inventory.valid(cached) then return cached end
     local path = "/Game/PBZContent/DataTable/UI/" .. spec.table .. "." .. spec.table
     local data = StaticFindObject(path)
     if not Inventory.valid(data) and type(LoadAsset) == "function" then data = LoadAsset(path) end
@@ -132,14 +179,15 @@ local function equipmentTable(spec)
     local rowStruct = data:GetRowStruct()
     assert(Inventory.valid(rowStruct) and rowStruct:GetFullName():match("[^.]+$") == spec.struct,
         "Unsupported equipment table layout: " .. spec.table)
+    equipmentTables[spec.table] = data
     return data
 end
 
 function Inventory.setIcon(context, image, item, detail)
     Inventory.assertCurrent(context)
     image:SetBrushResourceObject(nil)
+    local system = kismetSystem()
     if item.kind == "dust" then
-        local system = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
         local path = system:MakeSoftObjectPath(DUST_ICON)
         image:SetBrushFromSoftTexture(system:Conv_SoftObjPathToSoftObjRef(path), true)
         return
@@ -148,7 +196,6 @@ function Inventory.setIcon(context, image, item, detail)
         local spec = EQUIPMENT[item.equipment]
         local row = equipmentTable(spec):FindRow(item.rowName)
         assert(row, "Equipment row is unavailable.")
-        local system = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
         local function usable(candidate)
             if not candidate then return nil end
             local path = system:Conv_SoftObjectReferenceToString(candidate):ToString()
@@ -186,8 +233,7 @@ function Inventory.setIcon(context, image, item, detail)
         image:SetBrushFromSoftTexture(texture or row[spec.icon or "Icon"], true)
         return
     end
-    local data = StaticFindObject(TABLE_PATH)
-    assert(Inventory.valid(data), "Inventory table is unavailable.")
+    local data = inventoryData()
     local row = data:FindRow(item.rowName)
     assert(row, "The selected inventory row is unavailable.")
     -- Petals without their own art borrow the parent flower icon.
@@ -284,8 +330,8 @@ local function labelBookPages(context, items, pagesByBook, language)
     print(string.format("[PBZInventoryEditor] Book page labels=%d\n", labeled))
 end
 
--- Names petals after their flower ("Petal · Flower · 2/4") and logs read-only collection progress.
-local function labelFlowerPetals(context, rows, items)
+-- Names petals after their flower ("Petal · Flower · 2/4"); with verbose, also logs read-only collection progress.
+local function labelFlowerPetals(context, rows, items, verbose)
     local labeled = 0
     for _, flower in ipairs(rows) do
         if flower.itemType == 4 then
@@ -308,12 +354,16 @@ local function labelFlowerPetals(context, rows, items)
                         petal.searchName = Inventory.fold(label)
                         labeled = labeled + 1
                     end
-                    local count = Inventory.count(context, { id = id })
-                    if count > 0 then owned = owned + 1 else missing[#missing + 1] = id end
+                    if verbose then
+                        local count = Inventory.count(context, { id = id })
+                        if count > 0 then owned = owned + 1 else missing[#missing + 1] = id end
+                    end
                 end
-                print(string.format("[PBZInventoryEditor] Flower progress id=%s name=%s flower=%d petals=%d/%d missing=%s\n",
-                    flower.id, flower.name, Inventory.count(context, flower), owned, #ordered,
-                    #missing > 0 and table.concat(missing, ",") or "none"))
+                if verbose then
+                    print(string.format("[PBZInventoryEditor] Flower progress id=%s name=%s flower=%d petals=%d/%d missing=%s\n",
+                        flower.id, flower.name, Inventory.count(context, flower), owned, #ordered,
+                        #missing > 0 and table.concat(missing, ",") or "none"))
+                end
             end)
             if not ok then print("[PBZInventoryEditor] Flower petals unavailable for " .. flower.id .. ": " .. tostring(reason) .. "\n") end
         end
@@ -321,18 +371,39 @@ local function labelFlowerPetals(context, rows, items)
     print(string.format("[PBZInventoryEditor] Flower petal labels=%d\n", labeled))
 end
 
+-- Goods fall into the editor's item sub-tabs by the game's own ID prefixes and ItemType.
+-- Books/letters (1-3) and memory flowers/petals (4-5) are already typed by the game;
+-- TU_* are soul-temper materials and the *_Material prefixes are upgrade materials.
+local ITEM_CATEGORY_PREFIXES = {
+    { "^Weapon_Material", "upgrade" },
+    { "^Medi_Material", "upgrade" },
+    { "^Ac_Material", "upgrade" },
+    { "^Shaqi_Material", "upgrade" },
+    { "^Accessory_Material", "upgrade" },
+    { "^TU_", "soul" },
+}
+local function itemCategory(itemType, id)
+    if itemType == 1 or itemType == 2 or itemType == 3 then return "book" end
+    if itemType == 4 or itemType == 5 then return "flower" end
+    for _, rule in ipairs(ITEM_CATEGORY_PREFIXES) do
+        if id:find(rule[1]) then return rule[2] end
+    end
+    return "other"
+end
+
+local catalogLogged = {}
 function Inventory.catalog(context)
     Inventory.assertCurrent(context)
-    local data = StaticFindObject(TABLE_PATH)
-    assert(Inventory.valid(data), "DT_InventoryData is not loaded. Open the game's inventory, then retry.")
+    local data = inventoryData()
     local rowStruct = data:GetRowStruct()
     assert(Inventory.valid(rowStruct) and rowStruct:GetFullName():find("PBZItemDataStruct", 1, true),
         "Inventory table layout is not supported.")
     local rows, seen, hidden, unnamed = {}, {}, 0, 0
+    local categoryCounts, categorySamples = {}, {}
     local pagesByBook = {}
-    local system = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-    assert(Inventory.valid(system), "The engine asset library is unavailable.")
+    local system = kismetSystem()
     local language = Inventory.language(context):lower()
+    local verbose = not catalogLogged[language]
     local unnamedLabel = language:match("^vi") and "Chưa có tên" or language:match("^zh") and "名称缺失" or "Name unavailable"
     data:ForEachRow(function(rowName, row)
         local id = row.ItemId:ToString()
@@ -355,10 +426,20 @@ function Inventory.catalog(context)
             name = name or (unnamedLabel .. " · " .. id),
             nameResolved = name ~= nil,
             hasIcon = hasIcon, iconField = iconField,
-            showInCatalog = name ~= nil or hasIcon,
+            -- Cut-content rows keep an icon but have no localized name; the game never grants
+            -- them and they only clutter the catalog, so leave them out of the list.
+            showInCatalog = name ~= nil,
             itemType = itemType,
+            category = itemCategory(itemType, id),
         }
         seen[id] = item
+        local category = item.category
+        categoryCounts[category] = (categoryCounts[category] or 0) + 1
+        if category == "upgrade" or category == "soul" then
+            local samples = categorySamples[category]
+            if not samples then samples = {}; categorySamples[category] = samples end
+            if #samples < 6 then samples[#samples + 1] = id end
+        end
         if itemType == 2 then
             local book = row.IntegrationItemID:ToString()
             if book ~= "" and book ~= "None" then
@@ -368,6 +449,10 @@ function Inventory.catalog(context)
         end
         if not name then
             unnamed = unnamed + 1
+            if verbose then
+                print(string.format("[PBZInventoryEditor] Cut item hidden id=%s row=%s type=%s icon=%s\n",
+                    id, tostring(rowName), tostring(itemType), tostring(hasIcon)))
+            end
         end
         if not item.showInCatalog then hidden = hidden + 1 end
         item.searchName, item.searchId = Inventory.fold(item.name), Inventory.fold(item.id)
@@ -375,13 +460,18 @@ function Inventory.catalog(context)
     end)
     assert(#rows > 0, "The inventory catalog is empty.")
     labelBookPages(context, seen, pagesByBook, language)
-    labelFlowerPetals(context, rows, seen)
+    labelFlowerPetals(context, rows, seen, verbose)
+    print(string.format("[PBZInventoryEditor] Item categories upgrade=%d soul=%d book=%d flower=%d other=%d samples upgrade=%s soul=%s\n",
+        categoryCounts.upgrade or 0, categoryCounts.soul or 0, categoryCounts.book or 0,
+        categoryCounts.flower or 0, categoryCounts.other or 0,
+        table.concat(categorySamples.upgrade or {}, ","), table.concat(categorySamples.soul or {}, ",")))
     assert(not seen[DUST_ID], "Reserved currency identity conflicts with the game catalog.")
     local config = StaticFindObject("/Game/PBZContent/DataTable/DA_Inventorydata.DA_Inventorydata")
     local dustName = Inventory.valid(config) and displayName(context.pipeline, { ItemName = config.DustText }, DUST_ID)
     dustName = dustName or (language:match("^vi") and "Bụi Tàn Dư" or "Remnant Dust")
     rows[#rows + 1] = {
         id = DUST_ID, kind = "dust", name = dustName, hasIcon = true, showInCatalog = true,
+        category = "upgrade",
         searchName = Inventory.fold(dustName .. " Remnant Dust Bụi Tàn Dư"),
         searchId = Inventory.fold(DUST_ID),
     }
@@ -427,14 +517,16 @@ function Inventory.catalog(context)
                 -- Cut-content accessories surface as internal codes (e.g. "ActHit") when no
                 -- localized name exists; hide those instead of showing an unreadable name.
                 if group == "accessory" and usedFallback and not name:find("[\128-\255]") then
-                    print(string.format("[PBZInventoryEditor] Accessory excluded (cut content) row=%s id=%s\n", rowKey, gameId))
+                    if verbose then
+                        print(string.format("[PBZInventoryEditor] Accessory excluded (cut content) row=%s id=%s\n", rowKey, gameId))
+                    end
                     return
                 end
                 local iconPath = system:Conv_SoftObjectReferenceToString(row[spec.icon or "Icon"]):ToString()
                 local hasIcon = iconPath ~= "" and iconPath ~= "None"
                 if not hasIcon then missingIcon = missingIcon + 1 end
                 if not hasIcon then
-                    if group == "weapon" then
+                    if verbose and group == "weapon" then
                         print(string.format("[PBZInventoryEditor] Main weapon excluded row=%s itemId=%s nameKey=%s resolved=%s fallback=%s hasIcon=%s\n",
                             rowKey, gameId, row[spec.name].Key:ToString(), tostring(nameResolved), tostring(usedFallback), tostring(hasIcon)))
                     end
@@ -490,17 +582,20 @@ function Inventory.catalog(context)
                 name = name, baseName = base.name, soulPreview = true, hasIcon = true,
                 searchName = Inventory.fold(name .. " " .. (fallback or soulLabel) .. " " .. base.name), searchId = base.searchId,
             }
-            print(string.format("[PBZInventoryEditor] Soul Temper preview base=%s textId=%s name=%s\n",
-                base.gameId, textId, name))
+            if verbose then
+                print(string.format("[PBZInventoryEditor] Soul Temper preview base=%s textId=%s name=%s\n",
+                    base.gameId, textId, name))
+            end
         end
     end
     for _, item in ipairs(rows) do
-        if item.equipment == "weapon" then
+        if verbose and item.equipment == "weapon" then
             print(string.format("[PBZInventoryEditor] Main weapon visible row=%s itemId=%s name=%s\n",
                 tostring(item.rowName), item.gameId, item.name))
         end
     end
-    print(string.format("[PBZInventoryEditor] Catalog total=%d hidden-no-name-or-icon=%d unresolved=%d\n", #rows, hidden, unnamed))
+    print(string.format("[PBZInventoryEditor] Catalog total=%d hidden=%d unresolved=%d\n", #rows, hidden, unnamed))
+    catalogLogged[language] = true
     table.sort(rows, function(a, b)
         if a.name == b.name then return a.id < b.id end
         return a.name < b.name
@@ -527,8 +622,7 @@ function Inventory.count(context, item)
     end
     if item.kind == "dust" then
         assert(context.controller.Pawn:GetAddress() == context.pawn:GetAddress(), "Player changed. Reopen the editor.")
-        local library = StaticFindObject("/Script/ProjectPBZ.Default__PBZBlueprintFunctionLibrary")
-        assert(Inventory.valid(library), "The game's Dust library is unavailable.")
+        local library = dustApi()
         local value = library:GetCurrentDust(context.controller)
         local playerValue = context.pawn:GetCurrentDust()
         assert(type(value) == "number" and value == playerValue and value >= 0
@@ -575,6 +669,122 @@ local function readInteger(object, field)
     return nil
 end
 
+Inventory.requiredReincarnation = Policy.requiredReincarnation
+
+-- Repairs every owned main/Phantom weapon whose counter no longer supports its level.
+-- Returns the number of repaired weapons; only inconsistent entries are written.
+function Inventory.repairWeaponReincarnation(backpack)
+    local repaired = 0
+    for _, kind in ipairs({ "MainWeaponInfos", "ShaqiWeaponInfos" }) do
+        local map = backpack[kind]
+        if map then
+            map:ForEach(function(key, value)
+                local info = value:get()
+                if info == nil then return end
+                local id = key:get():ToString()
+                local field = kind == "MainWeaponInfos" and "WeaponLevel" or "ShaChiWeaponLevel"
+                local level = readInteger(info, field)
+                local copies = readInteger(info, "ReincarnationCount")
+                local required = Inventory.requiredReincarnation(level)
+                if required and copies and copies < required then
+                    info.ReincarnationCount = required
+                    pcall(function() info.bDirty = true end)
+                    if readInteger(info, "ReincarnationCount") == required then
+                        repaired = repaired + 1
+                        print(string.format("[PBZInventoryEditor] Reincarnation repaired id=%s level=%d copies=%d->%d\n",
+                            id, level, copies, required))
+                    else
+                        print("[PBZInventoryEditor] Reincarnation repair failed id=" .. tostring(id) .. "\n")
+                    end
+                end
+            end)
+        end
+    end
+    return repaired
+end
+
+local function readNumber(value)
+    if type(value) == "number" then return value end
+    if value == nil then return nil end
+    local ok, result = pcall(function() return tonumber(value:get()) end)
+    if ok and result ~= nil then return result end
+    local converted, number = pcall(function() return tonumber(tostring(value)) end)
+    return converted and number or nil
+end
+
+local function nameText(value)
+    if type(value) == "string" then return value end
+    if value == nil then return nil end
+    local ok, result = pcall(function() return value:get():ToString() end)
+    if ok and type(result) == "string" then return result end
+    local direct, text = pcall(function() return value:ToString() end)
+    return direct and type(text) == "string" and text or nil
+end
+
+-- UFunction struct results expose fields directly; table-like params also answer :get().
+local function structField(value, name)
+    local ok, result = pcall(function() return value[name] end)
+    if ok and result ~= nil then return result end
+    local got, inner = pcall(function() return value:get() end)
+    if got and type(inner) == "table" then return inner[name] end
+    return nil
+end
+
+local function addItemCost(target, id, count)
+    if type(id) ~= "string" or id == "" or id == "None" then return false end
+    local number = tonumber(count)
+    if not number or number % 1 ~= 0 or number <= 0 then return false end
+    target[id] = (target[id] or 0) + number
+    return true
+end
+
+-- NeedItems has been a TMap<FName, int32> in every build inspected so far; tolerate a plain
+-- table or an array of item-count structs instead of silently dropping part of the refund.
+local function collectItemCosts(target, value)
+    if value == nil then return 0, 0 end
+    local expected
+    local sized, length = pcall(function() return #value end)
+    if sized and type(length) == "number" then expected = length end
+    local added = 0
+    pcall(function()
+        value:ForEach(function(key, entry)
+            if type(key) == "number" then
+                local id = structField(entry, "ItemID") or structField(entry, "ItemId")
+                    or structField(entry, "ID") or structField(entry, "Id")
+                local count = structField(entry, "Count") or structField(entry, "Num") or structField(entry, "Amount")
+                if id ~= nil and count ~= nil and addItemCost(target, nameText(id), readNumber(count)) then
+                    added = added + 1
+                end
+            elseif addItemCost(target, nameText(key), readNumber(entry)) then
+                added = added + 1
+            end
+        end)
+    end)
+    if added > 0 then return added, expected end
+    if type(value) == "table" then
+        for key, entry in pairs(value) do
+            if addItemCost(target, nameText(key), readNumber(entry)) then
+                added = added + 1
+            end
+        end
+    end
+    return added, expected
+end
+
+local function accessoryInfo(context, item)
+    local found
+    context.backpack.Accessories:ForEach(function(key, value)
+        if key:get():ToString() == item.gameId then found = value:get() end
+    end)
+    return found
+end
+
+local function countKeys(map)
+    local count = 0
+    for _ in pairs(map) do count = count + 1 end
+    return count
+end
+
 function Inventory.accessoryMaxRefine(context, item)
     Inventory.assertCurrent(context)
     local maximum = context.backpack:GetAccessoryMaxRefineLevel(FName(item.gameId))
@@ -585,10 +795,7 @@ end
 function Inventory.accessoryDuplicate(context, item)
     Inventory.assertCurrent(context)
     if item.equipment ~= "accessory" or Inventory.count(context, item) ~= 1 then return nil end
-    local found
-    context.backpack.Accessories:ForEach(function(key, value)
-        if key:get():ToString() == item.gameId then found = value:get() end
-    end)
+    local found = accessoryInfo(context, item)
     assert(Inventory.valid(found), "Owned accessory data is unavailable.")
     local copies = readInteger(found, "ReincarnationCount")
     local current = readInteger(found, "CurrentLevel")
@@ -627,6 +834,88 @@ local function applyAccessoryDuplicate(context, item, plan)
     print(string.format("[PBZInventoryEditor] Accessory duplicate confirmed id=%s copies=%d->%d maximum=%d->%d refine=%d\n",
         item.gameId, before.before, before.target, before.maximumBefore, actual, before.current))
     return actual
+end
+
+function Inventory.accessoryLevel(context, item)
+    Inventory.assertCurrent(context)
+    if item.equipment ~= "accessory" or Inventory.count(context, item) ~= 1 then return nil end
+    local info = accessoryInfo(context, item)
+    assert(Inventory.valid(info), "Owned accessory data is unavailable.")
+    return readInteger(info, "CurrentLevel")
+end
+
+-- Native GetAccessoryLevelData returns the polish cost of one level (NeedDust, NeedItems):
+-- the same entries the upgrade screen charges. Levels 1..CurrentLevel are therefore exactly
+-- what the player spent, including high-cycle levels granted by duplicates.
+function Inventory.accessoryRefundPlan(context, item)
+    Inventory.assertCurrent(context)
+    assert(item.equipment == "accessory", "Not an accessory.")
+    assert(Inventory.count(context, item) == 1, "This accessory is not owned.")
+    local info = accessoryInfo(context, item)
+    assert(Inventory.valid(info), "Owned accessory data is unavailable.")
+    local level = readInteger(info, "CurrentLevel")
+    assert(level and level >= 0, "Accessory refine level is unavailable.")
+    assert(level <= 64, "Accessory refine level is implausible; nothing was changed.")
+    local plan = { level = level, dust = 0, items = {} }
+    if level == 0 then return plan end
+    for index = 1, level do
+        local called, data = pcall(function()
+            return context.backpack:GetAccessoryLevelData(FName(item.gameId), index)
+        end)
+        assert(called, "GetAccessoryLevelData failed for level " .. index .. ": " .. tostring(data))
+        assert(data ~= nil, "Refine cost data is unavailable for level " .. index .. ".")
+        local dust = readNumber(structField(data, "NeedDust") or structField(data, "ConsumeDust"))
+        assert(dust and dust >= 0 and dust % 1 == 0, "Refine Dust cost is unavailable for level " .. index .. ".")
+        plan.dust = plan.dust + dust
+        local items = structField(data, "NeedItems") or structField(data, "ConsumeMaterials")
+        local parsed, expected = collectItemCosts(plan.items, items)
+        assert(expected == nil or parsed >= expected,
+            "Refund materials are unreadable for level " .. index .. ". Nothing was changed.")
+        assert(items == nil or expected ~= nil or parsed > 0,
+            "Refund materials are unreadable for level " .. index .. ". Nothing was changed.")
+        print(string.format("[PBZInventoryEditor] Refine cost id=%s level=%d dust=%d items=%d/%s\n",
+            item.gameId, index, dust, parsed, expected ~= nil and tostring(expected) or "?"))
+    end
+    assert(plan.dust <= 2147483647, "Refunded Dust exceeds the signed int32 range.")
+    assert(plan.dust > 0 or next(plan.items) ~= nil,
+        "The game returned an empty polish cost; nothing was changed.")
+    plan.dustBefore = Inventory.count(context, DUST_ITEM)
+    plan.itemsBefore = {}
+    for id, count in pairs(plan.items) do
+        assert(count <= 2147483647, "Refunded material quantity exceeds the signed int32 range.")
+        plan.itemsBefore[id] = Inventory.count(context, { id = id })
+    end
+    print(string.format("[PBZInventoryEditor] Refund plan id=%s level=%d dust=%d materials=%d beforeDust=%d\n",
+        item.gameId, level, plan.dust, countKeys(plan.items), plan.dustBefore))
+    return plan
+end
+
+-- Resets the stored level first and verifies it, so a failed refund can never be kept as a free
+-- level reset to replay. Refunds use the same native entry points as normal item additions.
+function Inventory.applyAccessoryRefund(context, item, plan)
+    Inventory.assertCurrent(context)
+    assert(item.equipment == "accessory" and plan.level > 0, "Nothing to revert.")
+    local info = accessoryInfo(context, item)
+    assert(Inventory.valid(info), "Owned accessory data is unavailable.")
+    assert(readInteger(info, "CurrentLevel") == plan.level, "The accessory changed. Select it again.")
+    info.CurrentLevel = 0
+    local stored = readInteger(info, "CurrentLevel")
+    if stored ~= 0 then
+        info.CurrentLevel = plan.level
+        error("The game did not confirm the accessory level reset. Level restored.")
+    end
+    local failed = 0
+    if plan.dust > 0 then
+        local ok, reason = pcall(function() context.backpack:AddDustNum(plan.dust) end)
+        if not ok then failed = failed + 1; print("[PBZInventoryEditor] Dust refund failed: " .. tostring(reason) .. "\n") end
+    end
+    for id, count in pairs(plan.items) do
+        local ok, reason = pcall(function() context.backpack:AddPropsToBackPack(count, FName(id), false) end)
+        if not ok then failed = failed + 1; print("[PBZInventoryEditor] Material refund failed id=" .. id .. ": " .. tostring(reason) .. "\n") end
+    end
+    print(string.format("[PBZInventoryEditor] Accessory reverted id=%s level=%d->0 dust=%d materials=%d failed=%d\n",
+        item.gameId, plan.level, plan.dust, countKeys(plan.items), failed))
+    return plan, failed
 end
 
 function Inventory.finishWeaponClaim(context, item, target)
@@ -671,18 +960,17 @@ local STORY_REASONS = {
     petals = "Claim its petals instead; the game composes the flower.",
 }
 Inventory.STORY_REASONS = STORY_REASONS
+local lastStoryState = {}
 
 -- Reads the row each time so the plan reflects current ownership and tags; returns plan or nil, reason code.
 function Inventory.storyPlan(context, item)
     Inventory.assertCurrent(context)
     assert(View.isStory(item), "Not a story item.")
-    local data = StaticFindObject(TABLE_PATH)
-    assert(Inventory.valid(data), "Inventory table is unavailable.")
+    local data = inventoryData()
     local row = data:FindRow(item.rowName)
     assert(row and row.ItemId:ToString() == item.id and tonumber(row.ItemType) == item.itemType,
         "Story item row could not be verified.")
-    local system = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-    assert(Inventory.valid(system), "The engine asset library is unavailable.")
+    local system = kismetSystem()
     local flow = system:Conv_SoftObjectReferenceToString(row.RunFlowAsset):ToString()
     local groups = 0
     row.DialogueGroupIDs:ForEach(function() groups = groups + 1 end)
@@ -707,9 +995,14 @@ function Inventory.storyPlan(context, item)
         showSubsequent = row.bShowUIOnSubsequentGet == true,
     }
     local plan, reason = Policy.storyClaim(state)
-    print(string.format("[PBZInventoryEditor] Story state id=%s type=%d current=%d parent=%s parentOwned=%s tag=%s tagPresent=%s dialogueGroups=%d petals=%d flow=%s showSubsequent=%s result=%s\n",
+    -- Detail, prepare and apply each re-read the row; log only when the observed state changes.
+    local line = string.format("[PBZInventoryEditor] Story state id=%s type=%d current=%d parent=%s parentOwned=%s tag=%s tagPresent=%s dialogueGroups=%d petals=%d flow=%s showSubsequent=%s result=%s\n",
         item.id, item.itemType, state.current, parent == "" and "None" or parent, tostring(parentOwned), tag or "None",
-        tostring(state.tagPresent), groups, petals, state.hasFlow and flow or "None", tostring(state.showSubsequent), plan and "claimable" or reason))
+        tostring(state.tagPresent), groups, petals, state.hasFlow and flow or "None", tostring(state.showSubsequent), plan and "claimable" or reason)
+    if lastStoryState[item.id] ~= line then
+        lastStoryState[item.id] = line
+        print(line)
+    end
     if plan then
         plan.parent = parent
         if item.itemType == 5 and parent ~= "" then plan.parentBefore = Inventory.count(context, { id = parent }) end

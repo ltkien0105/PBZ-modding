@@ -32,6 +32,14 @@ function Policy.weaponDuplicate(copies, maximum, dataLimit)
     return { before = copies, target = copies + 1, maximumBefore = maximum, maximumTarget = maximum + 5 }
 end
 
+-- Max level is min(60, 30 + 5 * min(copies, 6)), so a weapon at level L needs at least
+-- ceil((L - 30) / 5) duplicate counters. NG+ re-acquisition rewrites the counter from the
+-- cycle (e.g. +2 in NG+2), which can leave a level-60 weapon displaying +2.
+function Policy.requiredReincarnation(level)
+    if not integer(level) then return nil end
+    return math.max(0, math.min(6, math.ceil((level - 30) / 5)))
+end
+
 -- Accessories: native GetAccessoryMaxRefineLevel (0x14698B900, build 26367565) returns
 -- MaxRefineLevel + min(ReincarnationCount, 6, #HighCycleAccessoryLevelDatas).
 function Policy.accessoryMaxRefine(baseMax, copies, highCycle)

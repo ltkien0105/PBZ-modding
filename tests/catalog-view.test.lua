@@ -86,4 +86,16 @@ assert(view.iconFrame(1, 1, 1, 1, 96).scale == 8)
 assert(view.iconFrame(1, 1, 47, 20, 96) == nil)
 assert(view.iconFrame(1, 1, 20, 48, 96) == nil)
 assert(view.iconFrame(96, 96, -1, -1, 96) == nil)
-print("Catalog filters, pagination and accessory framing: passed")
+-- Item sub-tabs filter only the Items tab; equipment tabs ignore the category.
+local categorized = {
+    { itemType = 0, category = "upgrade", searchName = "metal", searchId = "weapon_material_01" },
+    { itemType = 0, category = "soul", searchName = "soul", searchId = "tu_01001" },
+    { itemType = 2, category = "book", searchName = "letter", searchId = "r_01005" },
+    { equipment = "weapon", searchName = "blade", searchId = "wp_1" },
+}
+assert(#view.filter(categorized, "", false, "items", "upgrade") == 1)
+assert(#view.filter(categorized, "", false, "items", "book") == 1)
+assert(#view.filter(categorized, "letter", false, "items", "upgrade") == 0)
+assert(#view.filter(categorized, "", false, "items") == 3)
+assert(#view.filter(categorized, "", false, "weapon", "upgrade") == 1)
+print("Catalog filters, pagination and accessory framing, item sub-tabs: passed")

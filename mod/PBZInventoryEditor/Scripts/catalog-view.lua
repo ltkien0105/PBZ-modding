@@ -20,11 +20,12 @@ function View.nameCandidate(value, id, key)
         or value:match("^I_%d+$") or value:match("^F_%d+$") or value:match("^FS_%d+$") then return nil end
     return value
 end
-function View.filter(rows, query, showReadOnly, tab)
+function View.filter(rows, query, showReadOnly, tab, category)
     local result = {}
     for _, item in ipairs(rows) do
         local itemTab = item.equipment or "items"
         if (not tab or itemTab == tab)
+            and (tab ~= "items" or category == nil or item.category == category)
             and item.showInCatalog ~= false and (showReadOnly ~= false or View.isEditable(item))
             and (query == "" or item.searchName:find(query, 1, true)
             or item.searchId:find(query, 1, true)) then result[#result + 1] = item end

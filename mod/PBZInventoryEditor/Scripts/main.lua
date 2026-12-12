@@ -1,8 +1,9 @@
 local Inventory = require("inventory")
 local Config = require("config")
 local View = require("catalog-view")
-local State = { ui = nil, rows = {}, filtered = {}, page = 1, selected = nil, showReadOnly = false, tab = "items", quantityMode = "add" }
-local VERSION = "1.4.1"
+local State = { ui = nil, rows = {}, filtered = {}, page = 1, selected = nil, showReadOnly = false,
+    tab = "items", quantityMode = "add", itemCategory = "upgrade" }
+local VERSION = "1.5.0"
 local GRID_INSET = 2
 local gearIconFrames = require("accessory-frames")
 local gearIconSamplingFailed = false
@@ -33,10 +34,23 @@ local Words = {
         duplicateStatus = "+%d · Level limit %d → %d", duplicateLimit = "Duplicate level limit reached.",
         accessoryDuplicateHelp = "Each duplicate raises the refine limit by 1, regardless of NG+ cycle (up to +6, game data permitting).",
         accessoryDuplicateLimit = "Refine limit from duplicates reached.",
+        accessoryLevel = "Polish Lv.%d",
+        revert = "Revert · Enter",
+        revertConfirm = "Confirm revert · Enter",
+        revertConfirmHelp = "Click Confirm revert again to apply; selecting another item cancels. If the accessory is equipped, re-equip it afterwards to refresh its effect.",
+        revertHelp = "Reverts this accessory to polish level 0 and refunds the Dust and materials it consumed.",
+        revertInitial = "This accessory is already at polish level 0.",
+        revertUnavailable = "The polish cost data for this accessory is unavailable; nothing was changed.",
+        revertPrompt = "Revert %s from polish Lv.%d to 0 and refund %s. Click Confirm revert again to apply.",
+        revertPending = "Checking the refund…",
+        revertDone = "Reverted · polish Lv.%d → 0 · %s",
+        revertMismatch = "Revert applied, but the refund check did not match: %s. Do not revert again.",
         starterWeapon = "This weapon is available from the start.",
         soulPreview = "Soul Temper %s (requires owning the base weapon).",
         temper = "Soul Temper · Enter", tempered = "Soul Temper confirmed",
         tabs = { items = "Items", weapon = "Main Weapon", shaqi = "Phantom", accessory = "Accessories", medicine = "Medicine" },
+        itemTabs = { upgrade = "Upgrade Materials", soul = "Soul Materials", book = "Books",
+            flower = "Memory Flowers", other = "Other Items" },
         add = "Add · Enter", close = "Close", previous = "Previous", next = "Next", back = "Back to items",
         none = "No items match this search and visibility filter.",
         readOnly = "Read-only mode: adding is disabled.", added = "Added", pending = "Checking the new quantity…",
@@ -65,10 +79,23 @@ local Words = {
         duplicateStatus = "+%d · Trần cấp %d → %d", duplicateLimit = "Đã đạt trần cấp từ bản sao.",
         accessoryDuplicateHelp = "Mỗi bản sao tăng trần cấp phụ kiện thêm 1, không cần thêm lượt luân hồi (tối đa +6, tùy dữ liệu game).",
         accessoryDuplicateLimit = "Đã đạt trần cấp từ bản sao.",
+        accessoryLevel = "Cấp mài %d",
+        revert = "Hoàn tác · Enter",
+        revertConfirm = "Xác nhận hoàn tác · Enter",
+        revertConfirmHelp = "Nhấn Xác nhận hoàn tác lần nữa để thực hiện; đổi vật phẩm sẽ hủy. Nếu đang trang bị, hãy trang bị lại để làm mới hiệu ứng.",
+        revertHelp = "Đưa phụ kiện về cấp mài 0 và hoàn lại Bụi cùng nguyên liệu đã dùng.",
+        revertInitial = "Phụ kiện này đã ở cấp mài 0.",
+        revertUnavailable = "Không đọc được chi phí mài của phụ kiện; chưa thay đổi gì.",
+        revertPrompt = "Hoàn tác %s từ cấp mài %d về 0 và hoàn lại %s. Nhấn Xác nhận hoàn tác lần nữa.",
+        revertPending = "Đang kiểm tra hoàn trả…",
+        revertDone = "Đã hoàn tác · cấp mài %d → 0 · %s",
+        revertMismatch = "Đã hoàn tác nhưng kiểm tra hoàn trả không khớp: %s. Không hoàn tác lại.",
         starterWeapon = "Vũ khí có sẵn từ đầu game.",
         soulPreview = "Luyện Hồn cho %s. Cần sở hữu vũ khí gốc.",
         temper = "Luyện Hồn · Enter", tempered = "Đã Luyện Hồn",
         tabs = { items = "Vật phẩm", weapon = "Vũ khí chính", shaqi = "Phantom", accessory = "Phụ kiện", medicine = "Bí dược" },
+        itemTabs = { upgrade = "Nguyên liệu nâng cấp", soul = "Nguyên liệu Luyện Hồn", book = "Sách",
+            flower = "Hoa Ký Ức", other = "Vật phẩm khác" },
         add = "Thêm · Enter", close = "Đóng", previous = "Trước", next = "Sau", back = "Quay lại vật phẩm",
         none = "Không có vật phẩm khớp tìm kiếm và bộ lọc hiển thị.",
         readOnly = "Chế độ chỉ đọc: chưa thể thêm vật phẩm.", added = "Đã thêm", pending = "Đang kiểm tra số lượng mới…",
@@ -97,10 +124,23 @@ local Words = {
         duplicateStatus = "+%d · 等级上限 %d → %d", duplicateLimit = "已达副本等级上限。",
         accessoryDuplicateHelp = "每份副本提升打磨上限 1 级，不受轮回次数限制（最多 +6，视游戏数据）。",
         accessoryDuplicateLimit = "已达副本打磨上限。",
+        accessoryLevel = "打磨等级 %d",
+        revert = "回退 · Enter",
+        revertConfirm = "确认回退 · Enter",
+        revertConfirmHelp = "再次点击「确认回退」才会执行；切换物品即取消。如已装备，回退后请重新装备以刷新效果。",
+        revertHelp = "把该饰品回退到打磨 0 级，并按游戏消耗返还意识尘埃与打磨材料。",
+        revertInitial = "该饰品已是打磨 0 级。",
+        revertUnavailable = "无法读取该饰品的打磨消耗，未做任何修改。",
+        revertPrompt = "将「%s」从打磨 Lv.%d 回退到 0 级，返还 %s。再次点击「确认回退」执行。",
+        revertPending = "正在核对返还…",
+        revertDone = "回退完成 · 打磨 Lv.%d → 0 · %s",
+        revertMismatch = "回退已执行，但返还核对不一致：%s。请勿重复回退。",
         starterWeapon = "此武器在游戏开始时已提供。",
         soulPreview = "铸魂 %s。需要拥有原武器。",
         temper = "铸魂 · Enter", tempered = "已确认铸魂",
         tabs = { items = "物品", weapon = "主武器", shaqi = "煞气武器", accessory = "饰品", medicine = "秘药" },
+        itemTabs = { upgrade = "强化材料", soul = "铸魂素材", book = "书籍",
+            flower = "记忆之花", other = "其他物品" },
         add = "添加 · Enter", close = "关闭", previous = "上一页", next = "下一页", back = "返回物品列表",
         none = "没有符合搜索和显示条件的物品。",
         readOnly = "只读模式：无法添加物品。", added = "已添加", pending = "正在核对新数量…",
@@ -117,7 +157,7 @@ local Words = {
         },
     },
 }
-local render, filterRows, selectItem, addSelected, closeMenu, backToSearch, refreshLabels
+local render, filterRows, selectItem, addSelected, closeMenu, backToSearch, refreshLabels, revertSelected
 local function log(value) print("[PBZInventoryEditor] " .. tostring(value) .. "\n") end
 local function words() return Words[View.editorLanguage(State.language)] end
 local function object(path)
@@ -134,6 +174,29 @@ local function message(value)
     end
 end
 local function fail(reason) log("ERROR: " .. tostring(reason)); closeMenu() end
+local function catalogName(id)
+    for _, row in ipairs(State.rows) do
+        if row.id == id then return row.name end
+    end
+    return id
+end
+local function dustName()
+    for _, row in ipairs(State.rows) do
+        if row.kind == "dust" then return row.name end
+    end
+    return "Remnant Dust"
+end
+local function refundText(plan)
+    local parts = {}
+    if plan.dust > 0 then parts[#parts + 1] = string.format("%s ×%d", dustName(), plan.dust) end
+    local materials = {}
+    for id, count in pairs(plan.items) do
+        materials[#materials + 1] = string.format("%s ×%d", catalogName(id), count)
+    end
+    table.sort(materials)
+    for _, entry in ipairs(materials) do parts[#parts + 1] = entry end
+    return table.concat(parts, ", ")
+end
 
 closeMenu = function()
     local ui = State.ui
@@ -331,6 +394,31 @@ local function makeUI(context)
             filterRows(); render()
         end }
     end
+    ui.itemTabBar = construct(tree, "HorizontalBox")
+    local itemBarSlot = attach(ui.browse, ui.itemTabBar)
+    itemBarSlot:SetPadding({ Left = 8, Top = 0, Right = 12, Bottom = 4 })
+    ui.itemTabs = {}
+    for _, category in ipairs({ "upgrade", "soul", "book", "flower", "other" }) do
+        local control = construct(tree, "Button")
+        clearButtonStyle(control)
+        local content = construct(tree, "VerticalBox")
+        local caption = label(nil, words().itemTabs[category], 15)
+        caption:SetAutoWrapText(false); caption:SetJustification(1)
+        content:AddChild(caption)
+        local underline = construct(tree, "Image")
+        underline:SetColorAndOpacity(Color.tabAccent)
+        content:AddChild(sized(underline, 56, 2)):SetHorizontalAlignment(2)
+        local slot = control:AddChild(content)
+        slot:SetHorizontalAlignment(0); slot:SetVerticalAlignment(2)
+        local categorySlot = attach(ui.itemTabBar, sized(control, nil, 30))
+        categorySlot:SetPadding({ Left = 6, Top = 2, Right = 10, Bottom = 2 })
+        ui.itemTabs[category] = { caption = caption, underline = underline }
+        ui.fixedActions[#ui.fixedActions + 1] = { button = control, screen = "browse", action = function()
+            if State.itemCategory == category then return end
+            State.itemCategory = category
+            filterRows(); render()
+        end }
+    end
     ui.readOnlyToggle = construct(tree, "CheckBox")
     local checkStyle = ui.readOnlyToggle.WidgetStyle
     for _, brush in ipairs({ "UncheckedImage", "UncheckedHoveredImage", "UncheckedPressedImage",
@@ -380,6 +468,11 @@ local function makeUI(context)
     end, 150, 36, nil, true)
     ui.quantityLabel = label(right, words().quantity, 16, true)
     ui.amount, ui.amountHint, ui.amountBox = input(right, words().quantity, "1")
+    ui.revertRow = construct(tree, "HorizontalBox")
+    local revertSlot = attach(right, ui.revertRow); revertSlot:SetHorizontalAlignment(1)
+    ui.revert, ui.revertLabel, ui.revertBox = button(ui.revertRow, words().revert, function() revertSelected() end, 300, 42)
+    ui.revert:SetToolTipText(FText(words().revertHelp))
+    ui.revertRow:SetVisibility(1)
     local actions = construct(tree, "HorizontalBox")
     local actionsSlot = attach(right, actions); actionsSlot:SetHorizontalAlignment(1)
     ui.back, ui.backLabel = button(actions, words().back, function() backToSearch() end, 220, 44)
@@ -443,8 +536,8 @@ local function icon(image, item, detail)
 end
 filterRows = function()
     State.query = State.ui.search:GetText():ToString()
-    State.filtered = View.filter(State.rows, Inventory.fold(State.query), State.showReadOnly, State.tab)
-    State.page, State.selected = 1, nil
+    State.filtered = View.filter(State.rows, Inventory.fold(State.query), State.showReadOnly, State.tab, State.itemCategory)
+    State.page, State.selected, State.revert = 1, nil, nil
 end
 local function detail(item)
     local ui = State.ui
@@ -455,6 +548,7 @@ local function detail(item)
         ui.inspectGearIcon = nil
         text(ui.name, words().choose); text(ui.id, ""); text(ui.owned, "")
         ui.detailIcon:SetVisibility(2); ui.amount:SetIsEnabled(false); ui.add:SetIsEnabled(false)
+        ui.revertRow:SetVisibility(1)
         return
     end
     local canTemper = false
@@ -465,9 +559,19 @@ local function detail(item)
     end
     local ok, current = pcall(Inventory.count, State.context, item)
     if not ok and not item.equipment then error(current) end
+    local refineLevel
+    if item.equipment == "accessory" and ok and current == 1 then
+        local checked, level = pcall(Inventory.accessoryLevel, State.context, item)
+        if checked then refineLevel = level else log("Accessory level unavailable: " .. tostring(level)) end
+    end
     text(ui.name, item.name); text(ui.id, item.gameId or item.id)
-    text(ui.owned, item.starterWeapon and words().starterWeapon or ok and (item.equipment and (current == 1 and words().alreadyOwned or words().unowned)
-        or words().owned .. ": " .. current) or words().special)
+    local ownedText
+    if item.starterWeapon then ownedText = words().starterWeapon
+    elseif not ok then ownedText = words().special
+    elseif item.equipment then ownedText = current == 1 and words().alreadyOwned or words().unowned
+    else ownedText = words().owned .. ": " .. current end
+    if refineLevel then ownedText = ownedText .. " · " .. string.format(words().accessoryLevel, refineLevel) end
+    text(ui.owned, ownedText)
     local canSetQuantity = item.itemType == 0 and not item.equipment
     local setQuantity = canSetQuantity and State.quantityMode == "set"
     ui.quantityModes:SetVisibility(canSetQuantity and 0 or 1)
@@ -500,10 +604,13 @@ local function detail(item)
         text(ui.help, checked and reason and words().accessoryDuplicateLimit or words().accessoryDuplicateHelp)
         text(ui.addLabel, words().duplicate)
         ui.addBox:SetWidthOverride(280)
+        local parts = { words().alreadyOwned }
+        if refineLevel then parts[#parts + 1] = string.format(words().accessoryLevel, refineLevel) end
         if duplicate then
-            text(ui.owned, words().alreadyOwned .. " · " .. string.format(words().duplicateStatus,
-                duplicate.target, duplicate.maximumBefore, duplicate.maximumTarget))
+            parts[#parts + 1] = string.format(words().duplicateStatus,
+                duplicate.target, duplicate.maximumBefore, duplicate.maximumTarget)
         end
+        text(ui.owned, table.concat(parts, " · "))
     end
     local maxLevel
     if weapon and not item.soulPreview and not item.starterWeapon and ok and current == 0 then
@@ -529,7 +636,16 @@ local function detail(item)
     ui.add:SetIsEnabled(ok and not item.starterWeapon and View.isEditable(item) and not Config.read_only and not State.pending
         and (not item.equipment or current == 0 or duplicate ~= nil) and (not weapon or maxLevel ~= nil or canTemper or duplicate ~= nil)
         and (not isStory or (story ~= nil and not State.storyWatch)))
+    local confirming = State.revert ~= nil and State.revert.id == item.id
+    local canRevert = refineLevel ~= nil and refineLevel > 0
+    ui.revertRow:SetVisibility(canRevert and 0 or 1)
+    if canRevert then
+        text(ui.revertLabel, confirming and words().revertConfirm or words().revert)
+        ui.revert:SetIsEnabled(not Config.read_only and not State.pending and not ui.busy)
+        if confirming then text(ui.help, words().revertConfirmHelp) end
+    end
     icon(ui.detailIcon, item, true)
+    ui.detailOpacity = nil
     ui.inspectGearIcon = item.equipment and item.id or nil
     log(string.format("Selected id=%s name=%s current=%s language=%s", item.id, item.name, tostring(current), State.language))
 end
@@ -538,6 +654,12 @@ render = function()
     local ui = State.ui
     for tab, control in pairs(ui.tabs) do
         local active = State.tab == tab
+        control.caption:SetColorAndOpacity({ SpecifiedColor = active and Color.tabAccent or Color.text, ColorUseRule = 0 })
+        control.underline:SetVisibility(active and 3 or 2)
+    end
+    ui.itemTabBar:SetVisibility(State.tab == "items" and 0 or 1)
+    for category, control in pairs(ui.itemTabs) do
+        local active = State.itemCategory == category
         control.caption:SetColorAndOpacity({ SpecifiedColor = active and Color.tabAccent or Color.text, ColorUseRule = 0 })
         control.underline:SetVisibility(active and 3 or 2)
     end
@@ -571,7 +693,10 @@ render = function()
         card.box:SetVisibility(item and 0 or (reserveColumn and 2 or 1))
         card.button:SetVisibility(item and 0 or 1)
         if item then
-            text(card.tooltipText, item.name)
+            if card.tooltipName ~= item.name then
+                card.tooltipName = item.name
+                text(card.tooltipText, item.name)
+            end
             card.button:SetBackgroundColor(State.selected == item.id and Color.selected or Color.surface)
             if card.iconId ~= item.id or card.iconLanguage ~= State.language then
                 -- Soul Temper variants keep the full-size icon while the plain weapon icons shrink,
@@ -583,7 +708,7 @@ render = function()
                 card.image:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
                 card.image:SetRenderScale({ X = scale, Y = scale })
                 card.image:SetRenderTranslation({ X = 0, Y = 0 })
-                card.framed = false
+                card.framed, card.settled, card.opacity = false, false, nil
                 icon(card.image, item); card.iconId, card.iconLanguage = item.id, State.language
             end
         end
@@ -598,6 +723,7 @@ end
 selectItem = function(item)
     text(State.ui.amount, "1")
     State.ui.amountHint:SetVisibility(1)
+    State.revert = nil
     State.selected = item.id; render()
     message(View.isEditable(item) and (Config.read_only and words().readOnly or "") or words().special)
     if item.equipment or View.isStory(item) then
@@ -610,16 +736,19 @@ end
 refreshLabels = function()
     local ui = State.ui
     for tab, control in pairs(ui.tabs) do text(control.caption, words().tabs[tab]) end
+    for category, control in pairs(ui.itemTabs) do text(control.caption, words().itemTabs[category]) end
     text(ui.readOnlyLabel, words().showReadOnly)
     text(ui.searchHint, words().search); text(ui.amountHint, words().quantity)
     text(ui.modeAddLabel, words().modeAdd); text(ui.modeSetLabel, words().modeSet)
     text(ui.backLabel, words().back); text(ui.closeLabel, words().close .. " · " .. Config.open_key)
     ui.previous:SetToolTipText(FText(words().previous)); ui.next:SetToolTipText(FText(words().next))
     text(ui.quantityLabel, words().quantity); text(ui.addLabel, words().add)
+    text(ui.revertLabel, words().revert)
     text(ui.warning, words().unsafe); text(ui.language, words().language .. ": " .. State.language)
 end
 backToSearch = function()
-    State.selected = nil; render()
+    State.selected, State.revert = nil, nil
+    render()
     State.ui.search:SetKeyboardFocus()
 end
 local STORY_GRACE_MS, STORY_LIMIT_MS = 3000, 30 * 60 * 1000
@@ -677,9 +806,88 @@ local function watchStoryPickup(context, item, plan)
         ExecuteInGameThreadWithDelay(Config.refresh_ms, poll)
     end)
 end
+-- Accessory polish rollback: the first activation computes and shows the refund, the second
+-- applies it. The level resets before the refund is issued, and the refunded totals are read
+-- back before the editor allows any further action.
+local function watchRefund(item, plan, pending)
+    local context = State.context
+    message(words().revertPending)
+    local function poll()
+        if State.pending ~= pending then return end
+        pending.attempts = pending.attempts + 1
+        local ok, missing = pcall(function()
+            local missing = {}
+            local dust = Inventory.count(context, { kind = "dust" })
+            if dust < plan.dustBefore + plan.dust then
+                missing[#missing + 1] = string.format("dust %d/%d", dust - plan.dustBefore, plan.dust)
+            end
+            for id, count in pairs(plan.items) do
+                local now = Inventory.count(context, { id = id })
+                if now < plan.itemsBefore[id] + count then
+                    missing[#missing + 1] = string.format("%s %d/%d", id, now - plan.itemsBefore[id], count)
+                end
+            end
+            return missing
+        end)
+        if not ok then State.pending = nil; fail(missing); return end
+        if #missing > 0 and pending.attempts < 20 then
+            ExecuteInGameThreadWithDelay(Config.refresh_ms, poll)
+            return
+        end
+        State.pending = nil
+        if State.ui then render() end
+        if #missing > 0 then
+            message(string.format(words().revertMismatch, table.concat(missing, ", ")))
+            log("Refund readback mismatch id=" .. item.id .. ": " .. table.concat(missing, ", "))
+            return
+        end
+        message(string.format(words().revertDone, plan.level, refundText(plan)))
+        log(string.format("Accessory revert complete id=%s level=%d dust=%d", item.id, plan.level, plan.dust))
+    end
+    ExecuteInGameThreadWithDelay(Config.refresh_ms, poll)
+end
+revertSelected = function()
+    local ui = State.ui
+    if not ui or ui.busy or State.pending then return end
+    -- Slate may activate the focused button as well; ignore that duplicate dispatch.
+    local now = os and os.clock and os.clock()
+    if now then
+        if now - (State.revertStamp or 0) < 0.25 then return end
+        State.revertStamp = now
+    end
+    local item
+    for _, row in ipairs(State.filtered) do if row.id == State.selected then item = row; break end end
+    if not item or item.equipment ~= "accessory" then return end
+    if Config.read_only then message(words().readOnly); return end
+    if State.revert and State.revert.id == item.id then
+        local plan = State.revert.plan
+        State.revert = nil
+        local pending = { attempts = 0 }
+        State.pending = pending
+        ui.busy = true
+        local applied, result, failed = pcall(Inventory.applyAccessoryRefund, State.context, item, plan)
+        ui.busy = false
+        if not applied then State.pending = nil; fail(result); return end
+        if failed and failed > 0 then log("Refund calls failed: " .. tostring(failed)) end
+        render()
+        watchRefund(item, plan, pending)
+        return
+    end
+    local ready, plan = pcall(Inventory.accessoryRefundPlan, State.context, item)
+    if not ready then
+        log("Refund plan unavailable id=" .. item.id .. ": " .. tostring(plan))
+        message(words().revertUnavailable)
+        return
+    end
+    if plan.level == 0 then message(words().revertInitial); return end
+    State.revert = { id = item.id, plan = plan }
+    render()
+    message(string.format(words().revertPrompt, item.name, plan.level, refundText(plan)))
+end
 addSelected = function()
     local ui = State.ui
     if not ui or ui.busy or State.pending or not ui.add:GetIsEnabled() then return end
+    State.revert = nil
     local item
     for _, row in ipairs(State.filtered) do if row.id == State.selected then item = row; break end end
     if not item then message(words().choose); return end
@@ -768,8 +976,38 @@ addSelected = function()
         message(string.format("%s +%d · %s: %d → %d", words().added, plan.delta, item.name, plan.before, result))
     end
 end
+-- The catalog holds only static table data (names, icons, labels), never counts, so it is reused
+-- across F6 opens and rebuilt only when the game language or the world changes.
+local catalogCache
+local function catalogRows()
+    local world = State.context.world:GetAddress()
+    if catalogCache and catalogCache.language == State.language and catalogCache.world == world then
+        return catalogCache.rows
+    end
+    local rows = Inventory.catalog(State.context)
+    catalogCache = { language = State.language, world = world, rows = rows }
+    return rows
+end
 local function tick(ui)
     if State.ui ~= ui then return end
+    -- When the game removes the host widget, every child reference turns stale; stop the
+    -- chain cleanly instead of raising an index error mid-frame.
+    local checked, widgetsAlive = pcall(function()
+        return Inventory.valid(ui.widget) and Inventory.valid(ui.grid) and Inventory.valid(ui.detailIcon)
+    end)
+    if not checked or not widgetsAlive then
+        log("Editor widgets became invalid; closing.")
+        closeMenu()
+        return
+    end
+    local inViewport = true
+    pcall(function() inViewport = ui.widget:IsInViewport() end)
+    ui.away = inViewport and 0 or (ui.away or 0) + 1
+    if ui.away >= 3 then
+        log("Editor widget left the viewport; closing.")
+        closeMenu()
+        return
+    end
     Inventory.assertCurrent(State.context)
     -- The game can hide the cursor when its window regains focus after Alt+Tab.
     -- Repair only a lost cursor; repeatedly setting focus interrupts text input.
@@ -781,12 +1019,17 @@ local function tick(ui)
         log("Restored editor cursor and UI input mode after cursor visibility was reset.")
     end
     for _, hint in ipairs(ui.hints) do
-        hint.label:SetVisibility(hint.field:GetText():ToString() == "" and 3 or 1)
+        local visibility = hint.field:GetText():ToString() == "" and 3 or 1
+        if hint.visibility ~= visibility then
+            hint.visibility = visibility
+            hint.label:SetVisibility(visibility)
+        end
     end
-    -- A successful async request is not proof a texture exists yet.
+    -- A successful async request is not proof a texture exists yet. Once a card is fully
+    -- shown it is skipped, so steady-state ticks only touch cards that are still loading.
     local sampled = false
     for _, card in ipairs(ui.cards) do
-        if card.item then
+        if card.item and not card.settled and Inventory.valid(card.image) then
             local ready = Inventory.iconReady(card.image)
             local group = card.item.equipment
             local needsFraming = group == "accessory" or group == "medicine"
@@ -817,12 +1060,20 @@ local function tick(ui)
                 card.framed = frame ~= nil or gearIconSamplingFailed
             end
             local visible = ready and (not needsFraming or card.framed)
-            card.image:SetOpacity(visible and 1 or 0)
+            local opacity = visible and 1 or 0
+            if card.opacity ~= opacity then
+                card.opacity = opacity
+                card.image:SetOpacity(opacity)
+            end
+            if visible then card.settled = true end
         end
     end
     if State.selected then
         local ready = Inventory.iconReady(ui.detailIcon)
-        ui.detailIcon:SetOpacity(ready and 1 or 0)
+        if ui.detailOpacity ~= ready then
+            ui.detailOpacity = ready
+            ui.detailIcon:SetOpacity(ready and 1 or 0)
+        end
         if ready and ui.inspectGearIcon then
             local brush = ui.detailIcon.Brush
             log(string.format("Equipment icon id=%s brush=%.0fx%.0f texture=%s",
@@ -835,7 +1086,7 @@ local function tick(ui)
         ui.languageClock = 0
         local language = Inventory.language(State.context)
         if language ~= State.language then
-            State.language = language; State.rows = Inventory.catalog(State.context)
+            State.language = language; State.rows = catalogRows()
             refreshLabels()
             filterRows(); render(); log(words().language .. ": " .. language)
             ui.search:SetKeyboardFocus()
@@ -853,10 +1104,16 @@ local function tick(ui)
 end
 local function toggleMenu()
     if State.ui then closeMenu(); return end
+    local startedAt = os.time and os.time()
     State.context = Inventory.context()
     assert(not State.context.controller.bShowMouseCursor, "Close other game menus first.")
-    State.language = Inventory.language(State.context); State.rows = Inventory.catalog(State.context)
-    State.page, State.selected = 1, nil
+    -- Read-only mode never writes save data, including this automatic repair.
+    if not Config.read_only then
+        local repaired = Inventory.repairWeaponReincarnation(State.context.backpack)
+        if repaired > 0 then log("Repaired " .. repaired .. " weapon reincarnation counters on open.") end
+    end
+    State.language = Inventory.language(State.context); State.rows = catalogRows()
+    State.page, State.selected, State.revert = 1, nil, nil
     local ui = makeUI(State.context); filterRows(); render()
     -- A one-shot chain stops naturally on close even if cancellation fails.
     local refresh
@@ -869,8 +1126,9 @@ local function toggleMenu()
     end
     ui.timer = ExecuteInGameThreadWithDelay(Config.refresh_ms, refresh)
     if Config.read_only then message(words().readOnly) end
-    log(string.format("Opened · game language=%s editor=%s · %d catalog items",
-        State.language, View.editorLanguage(State.language), #State.rows))
+    log(string.format("Opened · game language=%s editor=%s · %d catalog items · %s",
+        State.language, View.editorLanguage(State.language), #State.rows,
+        startedAt and string.format("%ds", os.time() - startedAt) or "n/a"))
 end
 local function routeClick()
     if not State.ui then return end
@@ -891,8 +1149,14 @@ local function routeEnter()
         if ui.search:HasKeyboardFocus() or ui.search:HasFocusedDescendants() then filterRows(); render() end
         return
     end
-    if ui.screen == "detail" and (ui.amount:HasKeyboardFocus() or ui.amount:HasFocusedDescendants()
-        or (ui.add:GetIsEnabled() and ui.add:HasKeyboardFocus())) then addSelected() end
+    if ui.screen == "detail" then
+        if ui.revert:GetVisibility() == 0 and ui.revert:GetIsEnabled() and ui.revert:IsHovered() then
+            revertSelected()
+            return
+        end
+        if ui.amount:HasKeyboardFocus() or ui.amount:HasFocusedDescendants()
+            or (ui.add:GetIsEnabled() and ui.add:HasKeyboardFocus()) then addSelected() end
+    end
 end
 local function schedule(action, openOnly)
     ExecuteInGameThread(function()
@@ -914,6 +1178,46 @@ for _, entry in ipairs(bindings) do
     local key, action, openOnly = entry[1], entry[2], entry[3]
     RegisterKeyBindAsync(key, {}, function() schedule(action, openOnly) end)
 end
-RegisterLoadMapPreHook(closeMenu)
+RegisterLoadMapPreHook(function()
+    catalogCache = nil
+    closeMenu()
+end)
+
+-- NG+ re-acquisition recomputes a weapon's duplicate counter from the current cycle, which can
+-- drop a level-60 weapon's display to +2. Restore the counter that the level requires after the
+-- game's own reincarnation updates and weapon grants.
+local lastReincarnationRepair = 0
+local function hookObject(value)
+    if value == nil then return nil end
+    local ok, inner = pcall(function() return value:get() end)
+    if ok and inner ~= nil then return inner end
+    return value
+end
+local function repairReincarnationHook(self)
+    local now = os and os.clock and os.clock()
+    if now then
+        if now - lastReincarnationRepair < 0.25 then return end
+        lastReincarnationRepair = now
+    end
+    local ok, reason = pcall(function()
+        local backpack = hookObject(self)
+        if Inventory.valid(backpack) then Inventory.repairWeaponReincarnation(backpack) end
+    end)
+    if not ok then log("Reincarnation repair failed: " .. tostring(reason)) end
+end
+local function noopHook() end
+-- PushWeaponToInventory is a delegate, not a UFunction, so it cannot be hooked; AddWeaponItem
+-- covers weapon grants. Read-only mode installs no hooks, so it never writes save data.
+if Config.read_only then
+    log("Reincarnation hooks skipped: read-only mode.")
+else
+    for _, name in ipairs({ "UpdateItemsReincarnationToCurrentCycle", "UpdateAllOwnedItemsReincarnationToCurrentCycle",
+        "AddWeaponItem" }) do
+        local path = "/Script/ProjectPBZ.PBZBackPackSubsystem:" .. name
+        local ok, reason = pcall(RegisterHook, path, noopHook, repairReincarnationHook)
+        log(string.format("Reincarnation hook %s: %s", name, tostring(ok and "ok" or reason)))
+    end
+end
+
 log("Loaded " .. VERSION .. ". Open=" .. Config.open_key .. " read_only=" .. tostring(Config.read_only)
-    .. "; mouse selection, Enter adds once, localized catalog.")
+    .. "; mouse selection, Enter adds once, accessory polish revert, localized catalog.")

@@ -2,15 +2,17 @@
 
 An in-game inventory editor for **Phantom Blade Zero**, written as a [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod. Press **F6** after loading a save to browse and change items, materials, Remnant Dust, weapons, Phantom Edges, accessories, medicines and story items.
 
-Version **1.4.1**. Tested on the Windows Steam build 26936481 with PBZ UE4SS v4.0.0, in Vietnamese and Simplified Chinese.
+Version **1.5.0**. Tested on the Windows Steam build 26936481 with PBZ UE4SS v4.0.0, in Vietnamese and Simplified Chinese.
 
 ## Features
 
 - Add or set exact quantities of ordinary items and materials, and add Remnant Dust.
 - Claim weapons at a chosen level, Soul Temper owned weapons, and claim accessories and medicines.
 - Claim duplicates of owned weapons (+5 level limit each) and accessories (+1 refine limit each) without another NG+ cycle.
+- Revert an accessory's polish level to 0 and get back the Dust and materials the game charged.
+- Restore weapon +N ranks that NG+ re-acquisition reset below what the weapon's level needs (only when changes are enabled).
 - Claim books, pages, letters, Memory Flowers and petals through the game's own pickup screen, so the game records their story tags and collection quests advance as if picked up in the world.
-- Search by localized name or internal ID; editor labels follow the game language (Vietnamese, Simplified Chinese, English).
+- Browse items by sub-tab (Upgrade Materials, Soul Materials, Books, Memory Flowers, Other Items) and search by localized name or internal ID; editor labels follow the game language (Vietnamese, Simplified Chinese, English).
 
 See the [player guide](docs/player-guide.md) for details, limitations and the [Not covered](docs/player-guide.md#not-covered) list.
 
