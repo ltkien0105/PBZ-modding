@@ -963,7 +963,8 @@ Inventory.STORY_REASONS = STORY_REASONS
 local lastStoryState = {}
 
 -- Reads the row each time so the plan reflects current ownership and tags; returns plan or nil, reason code.
-function Inventory.storyPlan(context, item)
+-- quiet skips the state log, for catalog cards that only need the lock reason.
+function Inventory.storyPlan(context, item, quiet)
     Inventory.assertCurrent(context)
     assert(View.isStory(item), "Not a story item.")
     local data = inventoryData()
@@ -999,7 +1000,7 @@ function Inventory.storyPlan(context, item)
     local line = string.format("[PBZInventoryEditor] Story state id=%s type=%d current=%d parent=%s parentOwned=%s tag=%s tagPresent=%s dialogueGroups=%d petals=%d flow=%s showSubsequent=%s result=%s\n",
         item.id, item.itemType, state.current, parent == "" and "None" or parent, tostring(parentOwned), tag or "None",
         tostring(state.tagPresent), groups, petals, state.hasFlow and flow or "None", tostring(state.showSubsequent), plan and "claimable" or reason)
-    if lastStoryState[item.id] ~= line then
+    if not quiet and lastStoryState[item.id] ~= line then
         lastStoryState[item.id] = line
         print(line)
     end

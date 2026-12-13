@@ -2,8 +2,8 @@ local Inventory = require("inventory")
 local Config = require("config")
 local View = require("catalog-view")
 local State = { ui = nil, rows = {}, filtered = {}, page = 1, selected = nil, showReadOnly = false,
-    tab = "items", quantityMode = "add", itemCategory = "upgrade" }
-local VERSION = "1.5.0"
+    unownedOnly = false, owned = {}, locks = {}, tab = "items", quantityMode = "add", itemCategory = "upgrade" }
+local VERSION = "1.6.0"
 local GRID_INSET = 2
 local gearIconFrames = require("accessory-frames")
 local gearIconSamplingFailed = false
@@ -16,6 +16,7 @@ local Color = {
     text = { R = 0.94, G = 0.93, B = 0.86, A = 1 },
     muted = { R = 0.70, G = 0.72, B = 0.66, A = 1 },
     tabAccent = { R = 0.36, G = 0.83, B = 0.92, A = 1 },
+    locked = { R = 0.86, G = 0.36, B = 0.26, A = 1 },
     input = { R = 0.012, G = 0.017, B = 0.014, A = 1 },
     inputText = { R = 1, G = 1, B = 0.96, A = 1 },
     placeholder = { R = 0.58, G = 0.63, B = 0.59, A = 1 },
@@ -26,6 +27,7 @@ local Words = {
         detailHelp = "Enter a positive amount to add, then press Enter once.",
         search = "Search in your game language, or by item ID",
         showReadOnly = "Show read-only items",
+        unownedOnly = "Only unowned", progress = "Owned %d/%d",
         choose = "Select an item", owned = "Owned", quantity = "Quantity to add",
         modeAdd = "Add", modeSet = "Set quantity", target = "Final quantity (0 or more)", setAction = "Set · Enter",
         claim = "Claim · Enter", alreadyOwned = "Already owned", unowned = "Not owned",
@@ -71,6 +73,7 @@ local Words = {
         detailHelp = "Nhập số lượng muốn cộng, rồi nhấn Enter một lần.",
         search = "Tìm bằng ngôn ngữ game hoặc ID vật phẩm",
         showReadOnly = "Hiện vật phẩm chỉ xem",
+        unownedOnly = "Chỉ hiện chưa sở hữu", progress = "Đã có %d/%d",
         choose = "Chọn một vật phẩm", owned = "Đang có", quantity = "Số lượng muốn thêm",
         modeAdd = "Thêm", modeSet = "Đặt số lượng", target = "Số lượng sau khi đặt (từ 0)", setAction = "Đặt · Enter",
         claim = "Nhận · Enter", alreadyOwned = "Đã sở hữu", unowned = "Chưa sở hữu",
@@ -116,6 +119,7 @@ local Words = {
         detailHelp = "输入要增加的正整数数量，然后按一次 Enter。",
         search = "按游戏语言搜索名称，或输入物品 ID",
         showReadOnly = "显示只读物品",
+        unownedOnly = "仅显示未拥有", progress = "已拥有 %d/%d",
         choose = "选择物品", owned = "已拥有", quantity = "增加数量",
         modeAdd = "增加", modeSet = "设置数量", target = "最终数量（可为 0）", setAction = "设置 · Enter",
         claim = "领取 · Enter", alreadyOwned = "已拥有", unowned = "未拥有",
@@ -419,20 +423,31 @@ local function makeUI(context)
             filterRows(); render()
         end }
     end
-    ui.readOnlyToggle = construct(tree, "CheckBox")
-    local checkStyle = ui.readOnlyToggle.WidgetStyle
-    for _, brush in ipairs({ "UncheckedImage", "UncheckedHoveredImage", "UncheckedPressedImage",
-        "CheckedImage", "CheckedHoveredImage", "CheckedPressedImage",
-        "UndeterminedImage", "UndeterminedHoveredImage", "UndeterminedPressedImage" }) do
-        checkStyle[brush].ImageSize = { X = 22, Y = 22 }
+    local function toggle(parent, caption, checked, w)
+        local control = construct(tree, "CheckBox")
+        local checkStyle = control.WidgetStyle
+        for _, brush in ipairs({ "UncheckedImage", "UncheckedHoveredImage", "UncheckedPressedImage",
+            "CheckedImage", "CheckedHoveredImage", "CheckedPressedImage",
+            "UndeterminedImage", "UndeterminedHoveredImage", "UndeterminedPressedImage" }) do
+            checkStyle[brush].ImageSize = { X = 22, Y = 22 }
+        end
+        control:SetIsChecked(checked)
+        local title = label(nil, caption, 16)
+        title:SetAutoWrapText(false)
+        control:AddChild(title)
+        local box = sized(control, w, 36)
+        attach(parent, box)
+        return control, title, box
     end
-    ui.readOnlyToggle:SetIsChecked(State.showReadOnly)
-    ui.readOnlyLabel = label(nil, words().showReadOnly, 16)
-    ui.readOnlyLabel:SetAutoWrapText(false)
-    ui.readOnlyToggle:AddChild(ui.readOnlyLabel)
-    ui.readOnlyBox = sized(ui.readOnlyToggle, 320, 36)
-    local toggleSlot = attach(ui.browse, ui.readOnlyBox)
-    toggleSlot:SetHorizontalAlignment(1)
+    local toggleRow = construct(tree, "HorizontalBox")
+    attach(ui.browse, toggleRow)
+    ui.readOnlyToggle, ui.readOnlyLabel, ui.readOnlyBox = toggle(toggleRow, words().showReadOnly, State.showReadOnly, 300)
+    ui.unownedToggle, ui.unownedLabel = toggle(toggleRow, words().unownedOnly, State.unownedOnly, 300)
+    ui.progress = label(nil, "", 16, true)
+    ui.progress:SetAutoWrapText(false); ui.progress:SetJustification(2)
+    -- Fill the rest of the row and align right, matching the Close button's edge.
+    local progressSlot = attach(toggleRow, ui.progress, true)
+    progressSlot:SetHorizontalAlignment(3); progressSlot:SetVerticalAlignment(2)
     ui.search, ui.searchHint = input(ui.browse, words().search)
     local gridScroll = construct(tree, "ScrollBox"); attach(ui.browse, gridScroll, true)
     ui.grid = construct(tree, "UniformGridPanel"); gridScroll:AddChild(ui.grid)
@@ -495,9 +510,18 @@ local function makeUI(context)
         local image = construct(tree, "Image"); image:SetVisibility(3)
         image:SetColorAndOpacity({ R = 1, G = 1, B = 1, A = 1 })
         local imageBox = sized(image, iconSize, iconSize)
-        local imageSlot = rowButton:AddChild(imageBox)
-        imageSlot:SetPadding(noPadding)
+        -- A corner dot marks unowned entries; its color turns red when a story item is locked.
+        local layers = construct(tree, "Overlay"); layers:SetVisibility(3)
+        local imageSlot = layers:AddChild(imageBox)
         imageSlot:SetHorizontalAlignment(2); imageSlot:SetVerticalAlignment(2)
+        local marker = construct(tree, "Image"); marker:SetVisibility(2)
+        local markerSlot = layers:AddChild(sized(marker, 10, 10))
+        -- UMG alignment: horizontal 3 = Right, vertical 1 = Top (0 would stretch the dot into a bar).
+        markerSlot:SetHorizontalAlignment(3); markerSlot:SetVerticalAlignment(1)
+        markerSlot:SetPadding({ Left = 0, Top = 4, Right = 4, Bottom = 0 })
+        local layersSlot = rowButton:AddChild(layers)
+        layersSlot:SetPadding(noPadding)
+        layersSlot:SetHorizontalAlignment(0); layersSlot:SetVerticalAlignment(0)
         local box = sized(rowButton, cellSize - 2 * GRID_INSET, cellSize - 2 * GRID_INSET)
         local slot = ui.grid:AddChildToUniformGrid(box,
             math.floor((index - 1) / columns), (index - 1) % columns)
@@ -507,7 +531,7 @@ local function makeUI(context)
         local tooltipText = label(nil, "", 16)
         tooltipText.WrapTextAt = 400; tooltip:AddChild(tooltipText)
         rowButton:SetToolTip(tooltip)
-        local card = { button = rowButton, image = image, tooltipText = tooltipText, item = nil,
+        local card = { button = rowButton, image = image, marker = marker, tooltipText = tooltipText, item = nil,
             box = box, imageBox = imageBox, slot = slot, drawModes = drawModes }
         ui.cards[index] = card
         ui.rowActions[index] = { button = rowButton, screen = "browse", action = function() if card.item then selectItem(card.item) end end }
@@ -534,10 +558,47 @@ local function icon(image, item, detail)
     image:SetVisibility(ok and 3 or 2)
     if not ok then log("Icon unavailable id=" .. item.id .. ": " .. tostring(reason)) end
 end
+-- true/false when ownership reads back; nil when the game cannot report it for this entry.
+local function ownedState(item)
+    local ok, current = pcall(Inventory.count, State.context, item)
+    if ok and type(current) == "number" then return current > 0 end
+    return nil
+end
+-- Only unowned story items can be locked; nil means claimable or not a story item.
+local function lockReason(item)
+    if not View.isStory(item) or State.owned[item.id] ~= false then return nil end
+    if State.locks[item.id] == nil then
+        local ok, plan, reason = pcall(Inventory.storyPlan, State.context, item, true)
+        State.locks[item.id] = (ok and not plan and reason and reason ~= "owned") and reason or false
+    end
+    return State.locks[item.id] or nil
+end
 filterRows = function()
     State.query = State.ui.search:GetText():ToString()
-    State.filtered = View.filter(State.rows, Inventory.fold(State.query), State.showReadOnly, State.tab, State.itemCategory)
+    -- Ownership is read for the whole tab or sub-tab so the unowned filter and progress cover every page.
+    State.owned, State.locks = {}, {}
+    local clock = os and os.clock or function() return 0 end
+    local started, read = clock(), 0
+    for _, item in ipairs(State.rows) do
+        if View.inScope(item, State.tab, State.itemCategory) then State.owned[item.id] = ownedState(item); read = read + 1 end
+    end
+    local elapsed = (clock() - started) * 1000
+    if elapsed >= 20 then log(string.format("Ownership read %d entries in %.0f ms", read, elapsed)) end
+    State.filtered = View.filter(State.rows, Inventory.fold(State.query), State.showReadOnly, State.tab, State.itemCategory,
+        State.unownedOnly and State.owned or nil)
     State.page, State.selected, State.revert = 1, nil, nil
+end
+local function cardStatus(item)
+    local owned = State.owned[item.id]
+    if owned == nil then return nil end
+    if not owned then
+        local reason = lockReason(item)
+        if reason then return words().unowned .. " · " .. (words().story[reason] or words().special), Color.locked end
+        return words().unowned, Color.tabAccent
+    end
+    if item.equipment then return words().alreadyOwned end
+    local ok, current = pcall(Inventory.count, State.context, item)
+    return ok and (words().owned .. ": " .. tostring(current)) or nil
 end
 local function detail(item)
     local ui = State.ui
@@ -693,10 +754,17 @@ render = function()
         card.box:SetVisibility(item and 0 or (reserveColumn and 2 or 1))
         card.button:SetVisibility(item and 0 or 1)
         if item then
-            if card.tooltipName ~= item.name then
-                card.tooltipName = item.name
-                text(card.tooltipText, item.name)
+            -- Re-read visible cards so a claim made from this menu updates its marker and the progress.
+            local owned = ownedState(item)
+            if owned ~= State.owned[item.id] then State.owned[item.id] = owned; State.locks = {} end
+            local status, markerColor = cardStatus(item)
+            local tooltip = status and (item.name .. "\n" .. status) or item.name
+            if card.tooltipName ~= tooltip then
+                card.tooltipName = tooltip
+                text(card.tooltipText, tooltip)
             end
+            if markerColor then card.marker:SetColorAndOpacity(markerColor) end
+            card.marker:SetVisibility(markerColor and 3 or 2)
             card.button:SetBackgroundColor(State.selected == item.id and Color.selected or Color.surface)
             if card.iconId ~= item.id or card.iconLanguage ~= State.language then
                 -- Soul Temper variants keep the full-size icon while the plain weapon icons shrink,
@@ -714,6 +782,8 @@ render = function()
         end
     end
     text(ui.pageLabel, string.format("%d/%d · %d", page, pages, #State.filtered))
+    local have, total = View.progress(State.rows, State.tab, State.itemCategory, State.owned)
+    text(ui.progress, have and string.format(words().progress, have, total) or "")
     ui.previous:SetIsEnabled(page > 1); ui.next:SetIsEnabled(page < pages)
     message(last < first and words().none or "")
     local selected
@@ -737,7 +807,7 @@ refreshLabels = function()
     local ui = State.ui
     for tab, control in pairs(ui.tabs) do text(control.caption, words().tabs[tab]) end
     for category, control in pairs(ui.itemTabs) do text(control.caption, words().itemTabs[category]) end
-    text(ui.readOnlyLabel, words().showReadOnly)
+    text(ui.readOnlyLabel, words().showReadOnly); text(ui.unownedLabel, words().unownedOnly)
     text(ui.searchHint, words().search); text(ui.amountHint, words().quantity)
     text(ui.modeAddLabel, words().modeAdd); text(ui.modeSetLabel, words().modeSet)
     text(ui.backLabel, words().back); text(ui.closeLabel, words().close .. " · " .. Config.open_key)
@@ -1099,6 +1169,12 @@ local function tick(ui)
             filterRows(); render()
             log("Show read-only=" .. tostring(showReadOnly) .. "; matches=" .. #State.filtered)
         end
+        local unownedOnly = ui.unownedToggle:IsChecked()
+        if unownedOnly ~= State.unownedOnly then
+            State.unownedOnly = unownedOnly
+            filterRows(); render()
+            log("Unowned only=" .. tostring(unownedOnly) .. "; matches=" .. #State.filtered)
+        end
         if ui.search:GetText():ToString() ~= State.query then filterRows(); render() end
     end
 end
@@ -1183,9 +1259,9 @@ RegisterLoadMapPreHook(function()
     closeMenu()
 end)
 
--- NG+ re-acquisition recomputes a weapon's duplicate counter from the current cycle, which can
--- drop a level-60 weapon's display to +2. Restore the counter that the level requires after the
--- game's own reincarnation updates and weapon grants.
+-- In NG+, re-acquiring an owned weapon (AddWeaponItem) resets its duplicate counter to the current
+-- cycle, e.g. a level-37 weapon drops from +2 to +1. Restore the counter that the level requires after
+-- the game's own reincarnation updates and weapon grants.
 local lastReincarnationRepair = 0
 local function hookObject(value)
     if value == nil then return nil end
@@ -1193,17 +1269,22 @@ local function hookObject(value)
     if ok and inner ~= nil then return inner end
     return value
 end
-local function repairReincarnationHook(self)
+local function repairReincarnationHook(name, self)
     local now = os and os.clock and os.clock()
     if now then
-        if now - lastReincarnationRepair < 0.25 then return end
+        if now - lastReincarnationRepair < 0.25 then
+            log("Reincarnation hook " .. name .. " fired; skipped (ran under 0.25s ago).")
+            return
+        end
         lastReincarnationRepair = now
     end
+    local repaired = 0
     local ok, reason = pcall(function()
         local backpack = hookObject(self)
-        if Inventory.valid(backpack) then Inventory.repairWeaponReincarnation(backpack) end
+        if Inventory.valid(backpack) then repaired = Inventory.repairWeaponReincarnation(backpack) end
     end)
-    if not ok then log("Reincarnation repair failed: " .. tostring(reason)) end
+    if not ok then log("Reincarnation repair failed via " .. name .. ": " .. tostring(reason)) return end
+    if repaired > 0 then log(string.format("Reincarnation hook %s repaired %d weapon(s).", name, repaired)) end
 end
 local function noopHook() end
 -- PushWeaponToInventory is a delegate, not a UFunction, so it cannot be hooked; AddWeaponItem
@@ -1214,7 +1295,7 @@ else
     for _, name in ipairs({ "UpdateItemsReincarnationToCurrentCycle", "UpdateAllOwnedItemsReincarnationToCurrentCycle",
         "AddWeaponItem" }) do
         local path = "/Script/ProjectPBZ.PBZBackPackSubsystem:" .. name
-        local ok, reason = pcall(RegisterHook, path, noopHook, repairReincarnationHook)
+        local ok, reason = pcall(RegisterHook, path, noopHook, function(self) repairReincarnationHook(name, self) end)
         log(string.format("Reincarnation hook %s: %s", name, tostring(ok and "ok" or reason)))
     end
 end

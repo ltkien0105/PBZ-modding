@@ -98,4 +98,25 @@ assert(#view.filter(categorized, "", false, "items", "book") == 1)
 assert(#view.filter(categorized, "letter", false, "items", "upgrade") == 0)
 assert(#view.filter(categorized, "", false, "items") == 3)
 assert(#view.filter(categorized, "", false, "weapon", "upgrade") == 1)
-print("Catalog filters, pagination and accessory framing, item sub-tabs: passed")
+-- Unowned-only filtering leaves out rows known to be owned and keeps rows whose ownership is unknown.
+local collection = {
+    { id = "B1", itemType = 1, category = "book", searchName = "book one", searchId = "b1" },
+    { id = "B2", itemType = 1, category = "book", searchName = "book two", searchId = "b2" },
+    { id = "B3", itemType = 1, category = "book", searchName = "book three", searchId = "b3" },
+    { id = "M1", itemType = 0, category = "upgrade", searchName = "metal", searchId = "m1" },
+    { id = "W1", equipment = "weapon", searchName = "blade", searchId = "w1" },
+    { id = "W1.Soul", equipment = "weapon", soulPreview = true, searchName = "blade soul", searchId = "w1.soul" },
+    { id = "W2", equipment = "weapon", searchName = "spear", searchId = "w2", showInCatalog = false },
+}
+local owned = { B1 = true, B2 = false, M1 = true, W1 = true, ["W1.Soul"] = false }
+local unowned = view.filter(collection, "", false, "items", "book", owned)
+assert(#unowned == 2 and unowned[1].id == "B2" and unowned[2].id == "B3")
+assert(#view.filter(collection, "two", false, "items", "book", owned) == 1)
+assert(#view.filter(collection, "", false, "items", "book") == 3)
+local have, total = view.progress(collection, "items", "book", owned)
+assert(have == 1 and total == 3)
+assert(view.progress(collection, "items", "upgrade", owned) == nil)
+have, total = view.progress(collection, "weapon", nil, owned)
+assert(have == 1 and total == 1, "Soul Temper forms and hidden rows are not collection entries")
+assert(#view.filter(collection, "", false, "weapon", nil, owned) == 1)
+print("Catalog filters, pagination and accessory framing, item sub-tabs, unowned filter and progress: passed")

@@ -20,17 +20,37 @@ function View.nameCandidate(value, id, key)
         or value:match("^I_%d+$") or value:match("^F_%d+$") or value:match("^FS_%d+$") then return nil end
     return value
 end
-function View.filter(rows, query, showReadOnly, tab, category)
+-- True when the row belongs to the selected tab and item sub-tab and is listed in the catalog.
+function View.inScope(item, tab, category)
+    local itemTab = item.equipment or "items"
+    return (not tab or itemTab == tab)
+        and (tab ~= "items" or category == nil or item.category == category)
+        and item.showInCatalog ~= false
+end
+-- owned is an optional id -> boolean map; when given, rows known to be owned are left out.
+function View.filter(rows, query, showReadOnly, tab, category, owned)
     local result = {}
     for _, item in ipairs(rows) do
-        local itemTab = item.equipment or "items"
-        if (not tab or itemTab == tab)
-            and (tab ~= "items" or category == nil or item.category == category)
-            and item.showInCatalog ~= false and (showReadOnly ~= false or View.isEditable(item))
+        if View.inScope(item, tab, category)
+            and (showReadOnly ~= false or View.isEditable(item))
+            and (owned == nil or owned[item.id] ~= true)
             and (query == "" or item.searchName:find(query, 1, true)
             or item.searchId:find(query, 1, true)) then result[#result + 1] = item end
     end
     return result
+end
+-- Collection progress applies to gear tabs and to the Books and Memory Flowers sub-tabs; ordinary
+-- materials have no completion. Soul Temper forms are upgrades of a weapon, not separate entries.
+function View.progress(rows, tab, category, owned)
+    if tab == "items" and category ~= "book" and category ~= "flower" then return nil end
+    local have, total = 0, 0
+    for _, item in ipairs(rows) do
+        if View.inScope(item, tab, category) and not item.soulPreview then
+            total = total + 1
+            if owned[item.id] == true then have = have + 1 end
+        end
+    end
+    return have, total
 end
 function View.page(count, requested, size)
     local pages = math.max(1, math.ceil(count / size))
