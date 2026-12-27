@@ -22,7 +22,10 @@ local EQUIPMENT = {
         search = "Talisman Accessory Bùa Phụ kiện 饰品" },
     medicine = { table = "DT_MedicineTable", struct = "PBZMedicineDataStruct", name = "Name", lookup = "GetMedicineData",
         icon = "SoftTexture", search = "Medicine Bí dược 秘药" },
+    outfit = { table = "DT_PBZAppearanceTable", struct = "PBZAppearanceStruct", name = "AppearanceName",
+        icon = "AppearanceTexture", search = "Outfit Appearance Trang phục 外观" },
 }
+local OUTFIT_TYPE = 4 -- EAppearanceType::Outfit; other rows are body parts of an outfit.
 
 local function soulData(row, group)
     if group == "shaqi" then return row.ShaChiWeaponSnapSoulData end
@@ -138,6 +141,17 @@ local function dustApi()
     return dustLibrary
 end
 
+local function appearance(context)
+    local library = StaticFindObject("/Script/ProjectPBZ.Default__PBZAppearanceComponent")
+    assert(Inventory.valid(library), "The game's outfit library is unavailable.")
+    local component = library:GetPBZAppearanceComponent(context.controller)
+    assert(Inventory.valid(component), "The player's wardrobe is unavailable.")
+    local owner = component:GetOwner()
+    assert(Inventory.valid(owner) and owner:GetAddress() == context.pawn:GetAddress(),
+        "The wardrobe does not belong to the current player. Reopen the editor.")
+    return component
+end
+
 local function displayName(pipeline, row, id)
     local key = row.ItemName.Key:ToString()
     for _, method in ipairs({ "Conv_LocTextToString", "Conv_LocTextToText" }) do
@@ -209,6 +223,8 @@ function Inventory.setIcon(context, image, item, detail)
         end
         if item.equipment == "medicine" then
             texture = usable(row.HighPrecisionTexture)
+        elseif item.equipment == "outfit" then
+            texture = usable(row.AppearanceTexture) -- One outfit has a full-body high-precision image, so keep the uniform portraits.
         elseif spec.normal ~= nil then
             local ok, render = pcall(function()
                 return usable(context.backpack:GetWeaponRenderIconFindTable(FName(item.gameId), spec.normal))
@@ -301,6 +317,18 @@ local function eachName(array, visit)
     else
         array:ForEach(function(_, name) visit(name:get():ToString()) end)
     end
+end
+
+local function nameSet(array, set)
+    eachName(array, function(id) set[id] = true end)
+    return set
+end
+
+-- GetLockedOutfits holds only outfits the game lets players earn, so paid outfits the account
+-- does not own are never listed.
+local function listedOutfits(context)
+    local component = appearance(context)
+    return nameSet(component:GetLockedOutfits(), nameSet(component:GetOwnedOutfits(), {}))
 end
 
 -- Adds the parent book and the game's page order, e.g. "Unsigned Letter · Book · Page 4".
@@ -481,10 +509,12 @@ function Inventory.catalog(context)
         local ids = {}
         local scanned, differentId, missingName, missingIcon, fallbacks = 0, 0, 0, 0, 0
         local ok, reason = pcall(function()
+            local outfits = group == "outfit" and listedOutfits(context)
             equipmentTable(spec):ForEachRow(function(rowName, row)
                 scanned = scanned + 1
                 local rowKey = tostring(rowName)
                 local gameId = row.ItemId:ToString()
+                if outfits and (tonumber(row.AppearanceType) ~= OUTFIT_TYPE or not outfits[gameId]) then return end
                 if gameId ~= rowKey then differentId = differentId + 1 end
                 if rowKey == "" or rowKey == "None" or gameId == "" or gameId == "None" then return end
                 -- This internal weapon can be granted but cannot be used when equipped.
@@ -614,6 +644,8 @@ function Inventory.count(context, item)
             owned = context.backpack.Accessories:Contains(id)
         elseif item.equipment == "medicine" then
             owned = context.backpack.MedicineInfos:Contains(id)
+        elseif item.equipment == "outfit" then
+            owned = appearance(context):IsOutfitOwned(id)
         else
             owned = context.backpack:HasWeapon(id, EQUIPMENT[item.equipment].normal)
         end
@@ -1011,6 +1043,40 @@ function Inventory.storyPlan(context, item, quiet)
     return plan, reason
 end
 
+function Inventory.singleCopyPlan(context, item)
+    assert(View.isStory(item), "Not a story item.")
+    return Policy.singleCopy(item.itemType, (Inventory.count(context, item)))
+end
+
+-- Every listed story item owned more than once, as { item, plan } entries in catalog order.
+function Inventory.extraCopies(context, rows)
+    local result, seen = {}, {}
+    for _, item in ipairs(rows) do
+        if View.isStory(item) and item.showInCatalog ~= false and not seen[item.id] then
+            seen[item.id] = true
+            local plan = Inventory.singleCopyPlan(context, item)
+            if plan then result[#result + 1] = { item = item, plan = plan } end
+        end
+    end
+    return result
+end
+
+-- Native RemovePropsFromBackPack only lowers the count and broadcasts the change. It leaves story tags and
+-- attributes alone, so effects that already stacked are not taken back.
+function Inventory.keepSingleCopy(context, item, plan)
+    local row = inventoryData():FindRow(item.rowName)
+    assert(row and row.ItemId:ToString() == item.id and tonumber(row.ItemType) == item.itemType,
+        "Story item row could not be verified.")
+    local fresh = Inventory.singleCopyPlan(context, item)
+    assert(fresh and fresh.before == plan.before, "The inventory changed. Select the item again.")
+    context.backpack:RemovePropsFromBackPack(-fresh.delta, FName(item.id), true)
+    local actual = Inventory.count(context, item)
+    print(string.format("[PBZInventoryEditor] Extra copies removed id=%s type=%d before=%d actual=%d\n",
+        item.id, item.itemType, fresh.before, actual))
+    assert(actual == fresh.target, "The game did not report one copy. Stop and inspect the log; do not repeat blindly.")
+    return actual
+end
+
 -- Native AddPropsToBackPack appends to DisplayItemData and AddTagsAtCloseUI; the pickup close handler
 -- applies AddTagsAtCloseUI through AddTags and empties both. queued is nil when the container is unreadable.
 function Inventory.pickupState(context, tag)
@@ -1096,14 +1162,18 @@ function Inventory.prepare(context, item, text, mode)
         local row = equipmentTable(spec):FindRow(item.rowName)
         assert(row, "Equipment row is unavailable.")
         assert(row.ItemId:ToString() == item.gameId, "Equipment ID changed. Reopen the editor.")
-        local key = row[spec.name].Key:ToString()
-        local resolved = context.backpack[spec.lookup](context.backpack, FName(item.gameId))
-        local resolvedKey = resolved[spec.name].Key:ToString()
-        local resolvedId = resolved.ItemId:ToString()
-        if key == "" or key == "None" or resolvedKey ~= key or resolvedId ~= item.gameId then
-            print(string.format("[PBZInventoryEditor] Equipment lookup mismatch group=%s row=%s itemId=%s expectedKey=%s actualKey=%s actualItemId=%s\n",
-                item.equipment, tostring(item.rowName), item.gameId, key, resolvedKey, resolvedId))
-            error("The game did not resolve the selected equipment ID.")
+        if item.equipment == "outfit" then
+            assert(nameSet(appearance(context):GetLockedOutfits(), {})[item.gameId], "The game does not allow this outfit to be unlocked.")
+        else
+            local key = row[spec.name].Key:ToString()
+            local resolved = context.backpack[spec.lookup](context.backpack, FName(item.gameId))
+            local resolvedKey = resolved[spec.name].Key:ToString()
+            local resolvedId = resolved.ItemId:ToString()
+            if key == "" or key == "None" or resolvedKey ~= key or resolvedId ~= item.gameId then
+                print(string.format("[PBZInventoryEditor] Equipment lookup mismatch group=%s row=%s itemId=%s expectedKey=%s actualKey=%s actualItemId=%s\n",
+                    item.equipment, tostring(item.rowName), item.gameId, key, resolvedKey, resolvedId))
+                error("The game did not resolve the selected equipment ID.")
+            end
         end
         local maximum = not duplicate and not item.soulPreview and Inventory.weaponMaxLevel(context, item)
         if maximum then
@@ -1192,6 +1262,9 @@ function Inventory.apply(context, item, plan)
             context.backpack:PushAccessoryToInventory(id, false)
         elseif item.equipment == "medicine" then
             context.backpack:PushMedicineToInventory(id, false, false)
+        elseif item.equipment == "outfit" then
+            -- Marks in-memory account data shared by every slot; the game writes it to disk on its next save.
+            appearance(context):UnlockOutfit(id)
         else
             context.backpack:AddWeaponItem(id, spec.normal, false, false, false)
         end

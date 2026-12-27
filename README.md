@@ -1,8 +1,8 @@
 # PBZ Inventory Editor
 
-An in-game inventory editor for **Phantom Blade Zero**, written as a [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod. Press **F6** after loading a save to browse and change items, materials, Remnant Dust, weapons, Phantom Edges, accessories, medicines and story items.
+An in-game inventory editor for **Phantom Blade Zero**, written as a [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod. Press **F6** after loading a save to browse and change items, materials, Remnant Dust, weapons, Phantom Edges, accessories, medicines, outfits and story items.
 
-Version **1.6.0**. Tested on the Windows Steam build 26936481 with PBZ UE4SS v4.0.0, in Vietnamese and Simplified Chinese.
+Version **1.7.0**. Tested on the Windows Steam build 26936481 with PBZ UE4SS v4.0.0, in Vietnamese and Simplified Chinese.
 
 ## Features
 
@@ -11,6 +11,8 @@ Version **1.6.0**. Tested on the Windows Steam build 26936481 with PBZ UE4SS v4.
 - Claim duplicates of owned weapons (+5 level limit each) and accessories (+1 refine limit each) without another NG+ cycle.
 - Revert an accessory's polish level to 0 and get back the Dust and materials the game charged.
 - Restore weapon +N ranks that NG+ re-acquisition reset below what the weapon's level needs (only when changes are enabled).
+- Unlock outfits that can be earned in the game. Save afterwards to keep them; they are shared by every save slot on the account.
+- Fix extra copies of story items left by other trainers: turn on Fix extra copies in Advanced Settings, then reset one item to 1, or review the full list and reset all.
 - Claim books, pages, letters, Memory Flowers and petals through the game's own pickup screen, so the game records their story tags and collection quests advance as if picked up in the world.
 - See ownership at a glance: a blue corner dot marks entries you do not own and a red dot marks locked story items; hover for the status. Filter to unowned entries and track Owned x/y collection progress for books, Memory Flowers and equipment.
 - Browse items by sub-tab (Upgrade Materials, Soul Materials, Books, Memory Flowers, Other Items) and search by localized name or internal ID; editor labels follow the game language (Vietnamese, Simplified Chinese, English).

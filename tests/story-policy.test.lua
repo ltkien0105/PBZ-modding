@@ -55,3 +55,14 @@ assert(policy.storyTagAction(tagged, true, true) == "done")
 assert(policy.storyTagAction(tagged, false, false) == "wait")
 assert(policy.storyTagAction(tagged, false, true) == "apply")
 print("Story item claim and tag policy: passed")
+
+-- Extra copies: keep exactly one, never touch a normal count, a missing item or an ordinary material.
+for itemType = 1, 5 do
+    local plan = assert(policy.singleCopy(itemType, 43))
+    assert(plan.before == 43 and plan.target == 1 and plan.delta == -42)
+end
+assert(policy.singleCopy(1, 2).delta == -1)
+assert(policy.singleCopy(4, 1) == nil and policy.singleCopy(4, 0) == nil)
+assert(policy.singleCopy(4, -3) == nil and policy.singleCopy(4, 1.5) == nil and policy.singleCopy(4, nil) == nil)
+assert(policy.singleCopy(0, 43) == nil and policy.singleCopy(6, 43) == nil and policy.singleCopy(nil, 43) == nil)
+print("Story item single-copy policy: passed")

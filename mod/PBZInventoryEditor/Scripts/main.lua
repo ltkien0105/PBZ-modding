@@ -2,8 +2,8 @@ local Inventory = require("inventory")
 local Config = require("config")
 local View = require("catalog-view")
 local State = { ui = nil, rows = {}, filtered = {}, page = 1, selected = nil, showReadOnly = false,
-    unownedOnly = false, owned = {}, locks = {}, tab = "items", quantityMode = "add", itemCategory = "upgrade" }
-local VERSION = "1.6.0"
+    unownedOnly = false, advanced = false, owned = {}, locks = {}, tab = "items", quantityMode = "add", itemCategory = "upgrade" }
+local VERSION = "1.7.0"
 local GRID_INSET = 2
 local gearIconFrames = require("accessory-frames")
 local gearIconSamplingFailed = false
@@ -28,8 +28,15 @@ local Words = {
         search = "Search in your game language, or by item ID",
         showReadOnly = "Show read-only items",
         unownedOnly = "Only unowned", progress = "Owned %d/%d",
+        settings = "Advanced Settings", advanced = "Fix extra copies",
+        advancedHelp = "Shows Reset to 1 on books, pages, letters and Memory Flowers you own more than once.",
+        fixCount = "Reset to 1", saveReminder = "Save the game to keep the change.",
+        fixAll = "Reset all", confirm = "Confirm", cancel = "Cancel", fixAllTitle = "Items to reset to 1 (%d)", fixAllCount = "%d items have extra copies.",
+        fixAllNone = "No item has extra copies.", fixAllDone = "Reset %d items.", fixAllFailed = "Stopped at %s after %d items. Check the log.",
+        fixCountHelp = "This item normally exists once. Reset to 1 removes the extra copies; it does not take back stats that already stacked.",
         choose = "Select an item", owned = "Owned", quantity = "Quantity to add",
         modeAdd = "Add", modeSet = "Set quantity", target = "Final quantity (0 or more)", setAction = "Set · Enter",
+        unlock = "Unlock · Enter", outfitHelp = "Save the game after unlocking, or the outfit is lost when you load a save. Once saved, every save slot on this account has it.",
         claim = "Claim · Enter", alreadyOwned = "Already owned", unowned = "Not owned",
         level = "Weapon level", levelFailed = "Weapon claimed. Could not confirm the requested level.",
         duplicate = "Claim duplicate · Enter", duplicateHelp = "Each duplicate raises the level limit by 5, regardless of NG+ cycle.",
@@ -50,7 +57,7 @@ local Words = {
         starterWeapon = "This weapon is available from the start.",
         soulPreview = "Soul Temper %s (requires owning the base weapon).",
         temper = "Soul Temper · Enter", tempered = "Soul Temper confirmed",
-        tabs = { items = "Items", weapon = "Main Weapon", shaqi = "Phantom", accessory = "Accessories", medicine = "Medicine" },
+        tabs = { items = "Items", weapon = "Main Weapon", shaqi = "Phantom", accessory = "Accessories", medicine = "Medicine", outfit = "Outfits" },
         itemTabs = { upgrade = "Upgrade Materials", soul = "Soul Materials", book = "Books",
             flower = "Memory Flowers", other = "Other Items" },
         add = "Add · Enter", close = "Close", previous = "Previous", next = "Next", back = "Back to items",
@@ -74,8 +81,15 @@ local Words = {
         search = "Tìm bằng ngôn ngữ game hoặc ID vật phẩm",
         showReadOnly = "Hiện vật phẩm chỉ xem",
         unownedOnly = "Chỉ hiện chưa sở hữu", progress = "Đã có %d/%d",
+        settings = "Cài đặt nâng cao", advanced = "Sửa số lượng dư",
+        advancedHelp = "Hiện nút Sửa về 1 ở sách, trang, thư và Hoa Ký Ức đang có nhiều hơn 1.",
+        fixCount = "Sửa về 1", saveReminder = "Hãy lưu game để giữ thay đổi.",
+        fixAll = "Sửa tất cả", confirm = "Xác nhận", cancel = "Hủy", fixAllTitle = "Các món sẽ được sửa về 1 (%d)", fixAllCount = "Đang có %d món bị dư.",
+        fixAllNone = "Không có món nào bị dư.", fixAllDone = "Đã sửa %d món.", fixAllFailed = "Dừng ở %s sau khi sửa %d món. Hãy xem log.",
+        fixCountHelp = "Vật phẩm này bình thường chỉ có 1. Sửa về 1 sẽ bỏ các bản dư, nhưng không trừ lại chỉ số đã bị cộng dồn.",
         choose = "Chọn một vật phẩm", owned = "Đang có", quantity = "Số lượng muốn thêm",
         modeAdd = "Thêm", modeSet = "Đặt số lượng", target = "Số lượng sau khi đặt (từ 0)", setAction = "Đặt · Enter",
+        unlock = "Mở khoá · Enter", outfitHelp = "Hãy lưu game sau khi mở khoá, nếu không sẽ mất khi tải save. Sau khi lưu, mọi slot save của tài khoản đều có.",
         claim = "Nhận · Enter", alreadyOwned = "Đã sở hữu", unowned = "Chưa sở hữu",
         level = "Cấp vũ khí", levelFailed = "Đã nhận vũ khí. Chưa xác nhận được cấp yêu cầu.",
         duplicate = "Nhận bản sao · Enter", duplicateHelp = "Mỗi bản sao tăng trần 5 cấp, không cần thêm lượt luân hồi.",
@@ -96,7 +110,7 @@ local Words = {
         starterWeapon = "Vũ khí có sẵn từ đầu game.",
         soulPreview = "Luyện Hồn cho %s. Cần sở hữu vũ khí gốc.",
         temper = "Luyện Hồn · Enter", tempered = "Đã Luyện Hồn",
-        tabs = { items = "Vật phẩm", weapon = "Vũ khí chính", shaqi = "Phantom", accessory = "Phụ kiện", medicine = "Bí dược" },
+        tabs = { items = "Vật phẩm", weapon = "Vũ khí chính", shaqi = "Phantom", accessory = "Phụ kiện", medicine = "Bí dược", outfit = "Trang phục" },
         itemTabs = { upgrade = "Nguyên liệu nâng cấp", soul = "Nguyên liệu Luyện Hồn", book = "Sách",
             flower = "Hoa Ký Ức", other = "Vật phẩm khác" },
         add = "Thêm · Enter", close = "Đóng", previous = "Trước", next = "Sau", back = "Quay lại vật phẩm",
@@ -120,8 +134,15 @@ local Words = {
         search = "按游戏语言搜索名称，或输入物品 ID",
         showReadOnly = "显示只读物品",
         unownedOnly = "仅显示未拥有", progress = "已拥有 %d/%d",
+        settings = "高级设置", advanced = "修正多余数量",
+        advancedHelp = "书籍、书页、信件和记忆之花多于 1 个时，显示「修正为 1」。",
+        fixCount = "修正为 1", saveReminder = "请保存游戏以保留更改。",
+        fixAll = "全部修正", confirm = "确认", cancel = "取消", fixAllTitle = "将修正为 1 的物品（%d）", fixAllCount = "有 %d 件物品数量多余。",
+        fixAllNone = "没有数量多余的物品。", fixAllDone = "已修正 %d 件物品。", fixAllFailed = "在「%s」处停止，已修正 %d 件。请查看日志。",
+        fixCountHelp = "此物品通常只有 1 个。修正为 1 会移除多余数量，但不会扣回已叠加的属性。",
         choose = "选择物品", owned = "已拥有", quantity = "增加数量",
         modeAdd = "增加", modeSet = "设置数量", target = "最终数量（可为 0）", setAction = "设置 · Enter",
+        unlock = "解锁 · Enter", outfitHelp = "解锁后请保存游戏，否则读取存档时会丢失。保存后，账号的所有存档位都会拥有该外观。",
         claim = "领取 · Enter", alreadyOwned = "已拥有", unowned = "未拥有",
         level = "武器等级", levelFailed = "已领取武器，但无法确认目标等级。",
         duplicate = "领取副本 · Enter", duplicateHelp = "每份副本提升等级上限 5 级，不受轮回次数限制。",
@@ -142,7 +163,7 @@ local Words = {
         starterWeapon = "此武器在游戏开始时已提供。",
         soulPreview = "铸魂 %s。需要拥有原武器。",
         temper = "铸魂 · Enter", tempered = "已确认铸魂",
-        tabs = { items = "物品", weapon = "主武器", shaqi = "煞气武器", accessory = "饰品", medicine = "秘药" },
+        tabs = { items = "物品", weapon = "主武器", shaqi = "煞气武器", accessory = "饰品", medicine = "秘药", outfit = "外观" },
         itemTabs = { upgrade = "强化材料", soul = "铸魂素材", book = "书籍",
             flower = "记忆之花", other = "其他物品" },
         add = "添加 · Enter", close = "关闭", previous = "上一页", next = "下一页", back = "返回物品列表",
@@ -161,7 +182,7 @@ local Words = {
         },
     },
 }
-local render, filterRows, selectItem, addSelected, closeMenu, backToSearch, refreshLabels, revertSelected
+local render, filterRows, selectItem, addSelected, closeMenu, backToSearch, refreshLabels, revertSelected, fixSelected, showSettings, refreshFixAll, previewFixAll, fixAll
 local function log(value) print("[PBZInventoryEditor] " .. tostring(value) .. "\n") end
 local function words() return Words[View.editorLanguage(State.language)] end
 local function object(path)
@@ -308,6 +329,39 @@ local function makeUI(context)
         style.PressedPadding = { Left = 0, Top = 0, Right = 0, Bottom = 0 }
         control:SetStyle(style)
     end
+    -- UMG has no switch control: a rounded track and a knob that moves right when on. The whole row is clickable.
+    local function switchRow(parent, title, on, action)
+        local control = construct(tree, "Button")
+        clearButtonStyle(control)
+        local row = construct(tree, "HorizontalBox")
+        local caption = label(nil, title, 17)
+        local captionSlot = attach(row, caption, true); captionSlot:SetVerticalAlignment(2)
+        local function pill()
+            local image = construct(tree, "Image"); image:SetVisibility(3)
+            local brush = image.Brush
+            brush.DrawAs = 4 -- RoundedBox
+            brush.OutlineSettings.RoundingType = 1 -- HalfHeightRadius
+            return image
+        end
+        local layers = construct(tree, "Overlay")
+        local track, knob = pill(), pill()
+        local trackSlot = layers:AddChild(track)
+        trackSlot:SetHorizontalAlignment(0); trackSlot:SetVerticalAlignment(0)
+        local knobSlot = layers:AddChild(sized(knob, 18, 18))
+        knobSlot:SetPadding({ Left = 4, Top = 0, Right = 4, Bottom = 0 }); knobSlot:SetVerticalAlignment(2)
+        local switchSlot = attach(row, sized(layers, 48, 26)); switchSlot:SetVerticalAlignment(2)
+        local contentSlot = control:AddChild(row)
+        contentSlot:SetHorizontalAlignment(0); contentSlot:SetVerticalAlignment(2)
+        attach(parent, sized(control, nil, 44))
+        ui.fixedActions[#ui.fixedActions + 1] = { button = control, action = action, screen = "settings" }
+        local function show(value)
+            track:SetColorAndOpacity(value and Color.tabAccent or Color.surface)
+            knob:SetColorAndOpacity(value and Color.background or Color.muted)
+            knobSlot:SetHorizontalAlignment(value and 3 or 1)
+        end
+        show(on)
+        return caption, show
+    end
     local function pagerArrow(parent, direction, action)
         local control = construct(tree, "Button")
         clearButtonStyle(control)
@@ -364,11 +418,17 @@ local function makeUI(context)
         return field, placeholder, box
     end
     local border = construct(tree, "Border")
-    border:SetPadding({ Left = 12, Top = 12, Right = 12, Bottom = 12 }); border:SetBrushColor(Color.background)
+    border:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 0 }); border:SetBrushColor(Color.background)
     tree.RootWidget = border
-    local column = construct(tree, "VerticalBox"); border:AddChild(column)
+    -- The settings dialog is a second layer above the menu.
+    local rootLayers = construct(tree, "Overlay"); border:AddChild(rootLayers)
+    local column = construct(tree, "VerticalBox")
+    local columnSlot = rootLayers:AddChild(column)
+    columnSlot:SetPadding({ Left = 12, Top = 12, Right = 12, Bottom = 12 })
+    columnSlot:SetHorizontalAlignment(0); columnSlot:SetVerticalAlignment(0)
     local header = construct(tree, "HorizontalBox"); attach(column, header)
     attach(header, label(nil, "PBZ Inventory Editor · " .. VERSION, 22), true)
+    ui.settings, ui.settingsLabel = button(header, words().settings, function() showSettings("settings") end, 200)
     ui.close, ui.closeLabel = button(header, words().close .. " · " .. Config.open_key, closeMenu, 160)
     ui.help = label(column, words().help, 16, true)
     ui.browse = construct(tree, "VerticalBox"); attach(column, ui.browse, true)
@@ -376,7 +436,7 @@ local function makeUI(context)
     local tabBar = construct(tree, "HorizontalBox")
     attach(ui.browse, tabBar)
     ui.tabs = {}
-    for _, tab in ipairs({ "items", "weapon", "shaqi", "accessory", "medicine" }) do
+    for _, tab in ipairs({ "items", "weapon", "shaqi", "accessory", "medicine", "outfit" }) do
         local control = construct(tree, "Button")
         clearButtonStyle(control)
         local content = construct(tree, "VerticalBox")
@@ -488,12 +548,69 @@ local function makeUI(context)
     ui.revert, ui.revertLabel, ui.revertBox = button(ui.revertRow, words().revert, function() revertSelected() end, 300, 42)
     ui.revert:SetToolTipText(FText(words().revertHelp))
     ui.revertRow:SetVisibility(1)
+    ui.fixRow = construct(tree, "HorizontalBox")
+    local fixSlot = attach(right, ui.fixRow); fixSlot:SetHorizontalAlignment(1)
+    ui.fix, ui.fixLabel = button(ui.fixRow, words().fixCount, function() fixSelected() end, 220, 42)
+    ui.fixRow:SetVisibility(1)
     local actions = construct(tree, "HorizontalBox")
     local actionsSlot = attach(right, actions); actionsSlot:SetHorizontalAlignment(1)
     ui.back, ui.backLabel = button(actions, words().back, function() backToSearch() end, 220, 44)
     ui.add, ui.addLabel, ui.addBox = button(actions, words().add, function() addSelected() end, 160, 44)
     ui.warning = label(right, words().unsafe, 14, true)
     ui.language = label(right, words().language .. ": " .. State.language, 14, true)
+    ui.buildScreen = "settings"
+    ui.dialog = construct(tree, "Border")
+    ui.dialog:SetBrushColor({ R = 0, G = 0, B = 0, A = 0.65 })
+    ui.dialog:SetHorizontalAlignment(2); ui.dialog:SetVerticalAlignment(2)
+    ui.dialog:SetVisibility(1)
+    local dialogSlot = rootLayers:AddChild(ui.dialog)
+    dialogSlot:SetHorizontalAlignment(0); dialogSlot:SetVerticalAlignment(0)
+    local panelEdge = construct(tree, "Border")
+    panelEdge:SetPadding({ Left = 2, Top = 2, Right = 2, Bottom = 2 }); panelEdge:SetBrushColor(Color.surface)
+    ui.dialog:AddChild(sized(panelEdge, 520))
+    local panel = construct(tree, "Border")
+    panel:SetPadding({ Left = 16, Top = 12, Right = 16, Bottom = 12 }); panel:SetBrushColor(Color.background)
+    panelEdge:AddChild(panel)
+    local dialogViews = construct(tree, "VerticalBox"); panel:AddChild(dialogViews)
+    local dialogColumn = construct(tree, "VerticalBox"); dialogViews:AddChild(dialogColumn)
+    ui.settingsView = dialogColumn
+    ui.settingsTitle = label(dialogColumn, words().settings, 22)
+    ui.advancedLabel, ui.advancedSwitch = switchRow(dialogColumn, words().advanced, State.advanced, function()
+        State.advanced = not State.advanced
+        ui.advancedSwitch(State.advanced)
+        log("Advanced=" .. tostring(State.advanced))
+        render()
+        refreshFixAll()
+    end)
+    ui.advancedHelp = label(dialogColumn, words().advancedHelp, 14, true)
+    ui.fixAllRow = construct(tree, "HorizontalBox"); attach(dialogColumn, ui.fixAllRow)
+    ui.fixAllText = label(nil, "", 16)
+    attach(ui.fixAllRow, ui.fixAllText, true):SetVerticalAlignment(2)
+    ui.fixAll, ui.fixAllLabel = button(ui.fixAllRow, words().fixAll, function() previewFixAll() end, 110, 32, 14)
+    ui.fixAllRow:SetVisibility(1)
+    local dialogActions = construct(tree, "HorizontalBox")
+    attach(dialogColumn, dialogActions):SetHorizontalAlignment(3)
+    ui.settingsClose, ui.settingsCloseLabel = button(dialogActions, words().close, function() showSettings(nil) end, 140, 42)
+    -- Second dialog view: every item that will change, shown before anything is written.
+    ui.buildScreen = "fixAll"
+    ui.fixAllView = construct(tree, "VerticalBox"); dialogViews:AddChild(ui.fixAllView)
+    ui.fixAllView:SetVisibility(1)
+    ui.fixAllTitle = label(ui.fixAllView, "", 20)
+    local listScroll = construct(tree, "ScrollBox")
+    ui.fixAllItems = construct(tree, "VerticalBox"); listScroll:AddChild(ui.fixAllItems)
+    local listBox = sized(listScroll); listBox:SetMaxDesiredHeight(math.min(340, height - 220))
+    attach(ui.fixAllView, listBox)
+    ui.addFixAllItem = function(name, count)
+        local row = construct(tree, "HorizontalBox")
+        ui.fixAllItems:AddChild(row)
+        attach(row, label(nil, name, 15), true)
+        local change = label(nil, count .. " → 1", 15, true); change:SetAutoWrapText(false)
+        attach(row, change):SetPadding({ Left = 12, Top = 4, Right = 16, Bottom = 4 })
+    end
+    local confirmActions = construct(tree, "HorizontalBox")
+    attach(ui.fixAllView, confirmActions):SetHorizontalAlignment(3)
+    ui.fixAllCancel, ui.fixAllCancelLabel = button(confirmActions, words().cancel, function() showSettings("settings") end, 120, 38, 15)
+    ui.fixAllConfirm, ui.fixAllConfirmLabel = button(confirmActions, words().confirm, function() fixAll() end, 120, 38, 15)
     ui.buildScreen = nil
     ui.status = label(column, "", 16); ui.status:SetVisibility(1)
     for index = 1, ui.pageSize do
@@ -609,7 +726,7 @@ local function detail(item)
         ui.inspectGearIcon = nil
         text(ui.name, words().choose); text(ui.id, ""); text(ui.owned, "")
         ui.detailIcon:SetVisibility(2); ui.amount:SetIsEnabled(false); ui.add:SetIsEnabled(false)
-        ui.revertRow:SetVisibility(1)
+        ui.revertRow:SetVisibility(1); ui.fixRow:SetVisibility(1)
         return
     end
     local canTemper = false
@@ -673,6 +790,10 @@ local function detail(item)
         end
         text(ui.owned, table.concat(parts, " · "))
     end
+    if item.equipment == "outfit" then
+        text(ui.help, words().outfitHelp); text(ui.addLabel, words().unlock)
+        ui.addBox:SetWidthOverride(210)
+    end
     local maxLevel
     if weapon and not item.soulPreview and not item.starterWeapon and ok and current == 0 then
         local checked, value = pcall(Inventory.weaponMaxLevel, State.context, item)
@@ -686,6 +807,12 @@ local function detail(item)
         text(ui.help, State.storyWatch and words().storyBusy
             or story and words().storyHelp or words().story[checked and reason or "unsupported"] or words().special)
         text(ui.addLabel, words().claim)
+    end
+    local canFix = isStory and State.advanced and current > 1
+    ui.fixRow:SetVisibility(canFix and 0 or 1)
+    if canFix then
+        text(ui.help, words().fixCountHelp)
+        ui.fix:SetIsEnabled(not Config.read_only and not State.pending and not State.storyWatch)
     end
     local showAmount = (not item.equipment and not isStory) or maxLevel ~= nil
     local amountLabel = maxLevel and string.format("%s (1–%d)", words().level, maxLevel)
@@ -808,6 +935,13 @@ refreshLabels = function()
     for tab, control in pairs(ui.tabs) do text(control.caption, words().tabs[tab]) end
     for category, control in pairs(ui.itemTabs) do text(control.caption, words().itemTabs[category]) end
     text(ui.readOnlyLabel, words().showReadOnly); text(ui.unownedLabel, words().unownedOnly)
+    text(ui.settingsLabel, words().settings); text(ui.settingsTitle, words().settings)
+    text(ui.settingsCloseLabel, words().close); text(ui.advancedHelp, words().advancedHelp)
+    text(ui.fixAllLabel, words().fixAll)
+    text(ui.fixAllCancelLabel, words().cancel); text(ui.fixAllConfirmLabel, words().confirm)
+    -- The list holds names in the old language, so return to the settings view.
+    if ui.dialogOpen then showSettings("settings") end
+    text(ui.advancedLabel, words().advanced); text(ui.fixLabel, words().fixCount)
     text(ui.searchHint, words().search); text(ui.amountHint, words().quantity)
     text(ui.modeAddLabel, words().modeAdd); text(ui.modeSetLabel, words().modeSet)
     text(ui.backLabel, words().back); text(ui.closeLabel, words().close .. " · " .. Config.open_key)
@@ -815,6 +949,20 @@ refreshLabels = function()
     text(ui.quantityLabel, words().quantity); text(ui.addLabel, words().add)
     text(ui.revertLabel, words().revert)
     text(ui.warning, words().unsafe); text(ui.language, words().language .. ": " .. State.language)
+end
+-- view is "settings", "fixAll" or nil to close; it doubles as the active screen for click routing.
+showSettings = function(view)
+    local ui = State.ui
+    ui.dialogOpen = view
+    ui.dialog:SetVisibility(view and 0 or 1)
+    ui.settingsView:SetVisibility(view == "fixAll" and 1 or 0)
+    ui.fixAllView:SetVisibility(view == "fixAll" and 0 or 1)
+    if view ~= "fixAll" then ui.fixAllList = nil end
+    if view == "settings" then refreshFixAll() end
+    -- Move focus off the amount box so typing behind the dialog does not change it.
+    local focus = view == "fixAll" and ui.fixAllCancel or view and ui.settingsClose
+        or (ui.screen == "detail" and ui.back or ui.search)
+    focus:SetKeyboardFocus()
 end
 backToSearch = function()
     State.selected, State.revert = nil, nil
@@ -954,6 +1102,75 @@ revertSelected = function()
     render()
     message(string.format(words().revertPrompt, item.name, plan.level, refundText(plan)))
 end
+-- Books, pages, letters, flowers and petals that another tool duplicated: keep one copy.
+fixSelected = function()
+    local ui = State.ui
+    if not ui or ui.busy or State.pending or State.storyWatch or not State.advanced then return end
+    local item
+    for _, row in ipairs(State.filtered) do if row.id == State.selected then item = row; break end end
+    if not item or not View.isStory(item) then return end
+    if Config.read_only then message(words().readOnly); return end
+    local plan = Inventory.singleCopyPlan(State.context, item)
+    -- Slate may dispatch the same click twice; the second one finds nothing left to remove.
+    if not plan then return end
+    ui.busy = true
+    local applied, result = pcall(Inventory.keepSingleCopy, State.context, item, plan)
+    ui.busy = false
+    if not applied then fail(result); return end
+    render()
+    message(string.format("%s · %s: %d → %d. %s", words().fixCount, item.name, plan.before, result, words().saveReminder))
+end
+-- note replaces the count line after a run, because the dialog covers the menu's own status line.
+refreshFixAll = function(note)
+    local ui = State.ui
+    ui.fixAllRow:SetVisibility(State.advanced and 0 or 1)
+    if not State.advanced then return end
+    local count = #Inventory.extraCopies(State.context, State.rows)
+    text(ui.fixAllText, note or (count > 0 and string.format(words().fixAllCount, count) or words().fixAllNone))
+    ui.fixAll:SetIsEnabled(count > 0 and not Config.read_only and not State.pending and not State.storyWatch)
+end
+local function canFixAll(ui)
+    return ui and not ui.busy and not State.pending and not State.storyWatch and State.advanced and not Config.read_only
+end
+previewFixAll = function()
+    local ui = State.ui
+    if not canFixAll(ui) then return end
+    local extras = Inventory.extraCopies(State.context, State.rows)
+    if #extras == 0 then refreshFixAll(); return end
+    ui.fixAllItems:ClearChildren()
+    for _, entry in ipairs(extras) do ui.addFixAllItem(entry.item.name, entry.plan.before) end
+    text(ui.fixAllTitle, string.format(words().fixAllTitle, #extras))
+    showSettings("fixAll")
+    ui.fixAllList = extras
+    ui.fixAllStamp = os and os.clock and os.clock()
+    log("Reset all preview: " .. #extras .. " items")
+end
+-- Changes only the items that were listed; keepSingleCopy rejects any whose count changed since.
+fixAll = function()
+    local ui = State.ui
+    local extras = ui and ui.fixAllList
+    if not extras or not canFixAll(ui) then return end
+    -- A double click on the first button must not confirm the list.
+    if ui.fixAllStamp and os.clock() - ui.fixAllStamp < 0.5 then return end
+    ui.fixAllList = nil
+    local done, stopped = 0, nil
+    ui.busy = true
+    for _, entry in ipairs(extras) do
+        local applied, reason = pcall(Inventory.keepSingleCopy, State.context, entry.item, entry.plan)
+        if not applied then
+            stopped = entry.item
+            log("Reset all stopped id=" .. entry.item.id .. ": " .. tostring(reason))
+            break
+        end
+        done = done + 1
+    end
+    ui.busy = false
+    log(string.format("Reset all finished %d/%d", done, #extras))
+    render()
+    showSettings("settings")
+    refreshFixAll(stopped and string.format(words().fixAllFailed, stopped.name, done)
+        or string.format(words().fixAllDone, done) .. " " .. words().saveReminder)
+end
 addSelected = function()
     local ui = State.ui
     if not ui or ui.busy or State.pending or not ui.add:GetIsEnabled() then return end
@@ -1019,6 +1236,7 @@ addSelected = function()
             end
             local status = string.format("%s +%d · %s: %d → %d", words().added, plan.delta, item.name, plan.before, actual)
             if item.soulPreview then status = words().tempered .. " · " .. item.name end
+            if item.equipment == "outfit" then status = status .. " · " .. words().saveReminder end
             if plan.weaponLevel then
                 local upgraded, level = pcall(Inventory.finishWeaponClaim, pending.context, item, plan.weaponLevel)
                 if upgraded then
@@ -1084,6 +1302,7 @@ local function tick(ui)
     if not ui.controller.bShowMouseCursor then
         local focus = ui.screen == "detail" and ui.amount:GetIsEnabled() and ui.amount or ui.search
         if ui.screen == "detail" and not ui.amount:GetIsEnabled() then focus = ui.back end
+        if ui.dialogOpen then focus = ui.dialogOpen == "fixAll" and ui.fixAllCancel or ui.settingsClose end
         object("/Script/UMG.Default__WidgetBlueprintLibrary"):SetInputMode_UIOnlyEx(ui.controller, focus, 0, false)
         ui.controller.bShowMouseCursor = true
         log("Restored editor cursor and UI input mode after cursor visibility was reset.")
@@ -1209,9 +1428,10 @@ end
 local function routeClick()
     if not State.ui then return end
     -- Route native key-down clicks by Slate hover; no fake Lua multicast binding.
+    local screen = State.ui.dialogOpen or State.ui.screen
     for _, actions in ipairs({ State.ui.fixedActions, State.ui.rowActions }) do
         for _, entry in ipairs(actions) do
-            if (not entry.screen or entry.screen == State.ui.screen)
+            if (entry.screen == screen or (not entry.screen and not State.ui.dialogOpen))
                 and entry.button:GetVisibility() == 0 and entry.button:GetIsEnabled() and entry.button:IsHovered() then
                 entry.action(); return
             end
@@ -1220,7 +1440,7 @@ local function routeClick()
 end
 local function routeEnter()
     local ui = State.ui
-    if not ui then return end
+    if not ui or ui.dialogOpen then return end
     if ui.screen == "browse" then
         if ui.search:HasKeyboardFocus() or ui.search:HasFocusedDescendants() then filterRows(); render() end
         return

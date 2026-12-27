@@ -89,6 +89,13 @@ function Policy.storyClaim(state)
     }
 end
 
+-- Story items normally exist once. Returns a plan that keeps one copy, or nil when there is nothing extra.
+function Policy.singleCopy(itemType, current)
+    if not integer(itemType) or itemType < 1 or itemType > 5 then return nil end
+    if not integer(current) or current <= 1 then return nil end
+    return { before = current, target = 1, delta = 1 - current }
+end
+
 -- "done": nothing left; "wait": the pickup popup is open (the game applies a queued tag on close);
 -- "apply": the popup closed and the tag is still missing, so add it once.
 function Policy.storyTagAction(plan, tagPresent, pickupClosed)
